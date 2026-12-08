@@ -219,6 +219,18 @@ _REVIEWED_SQL_MODULES = {
     "sqlite_manager.py",
     "rag_pipeline.py",
     "postgres_manager.py",
+    # notifications.py: two f-string statements, each interpolating ONLY a run
+    # of `?,?,?` placeholders (`marks`) whose count comes from len() of a list.
+    # Every value is bound as a parameter; roles are filtered to store.ROLES and
+    # ids cast to int before binding. Reviewed 2026-12-08, no value reaches SQL.
+    "notifications.py",
+    # admin_stats.py: f-string interpolates only a static WHERE clause built
+    # from literals ("created_at >= ?" [+ " AND sender_id = ?"]); every value
+    # is bound via args. Reviewed 2026-12-08.
+    "admin_stats.py",
+    # news_desk.py: f-string interpolates only a run of "?,?,?" placeholders
+    # (one per id); ids are bound via tuple(ids). Reviewed 2026-12-08.
+    "news_desk.py",
 }
 
 

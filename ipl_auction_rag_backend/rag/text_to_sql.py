@@ -115,7 +115,12 @@ IMPORTANT RULES:
 10. There are no phase-wise strike rate columns (no powerplay/middle/death SR)
     and no highest-score column. If asked for those, approximate using bat_sr
     and the spin/pace splits instead of inventing columns.
-11. Output ONLY the SQL query, nothing else. No explanations.
+11. UPDATE HISTORY: a `stat_updates` table logs every stat change (player_id,
+    player_name, column_name, old_value, new_value, source, updated_at). Both
+    players.updated_at and stat_updates.updated_at are unix epoch seconds. For
+    "what changed", "when was X updated", or "what was updated on <date>", SELECT
+    from stat_updates and compare dates with date(updated_at, 'unixepoch').
+12. Output ONLY the SQL query, nothing else. No explanations.
 
 Example — "most economical bowlers":
 SELECT player_name, country, matches, wickets, economy, bowl_avg FROM players

@@ -383,10 +383,13 @@ def _apply_columns(
     for column, value in stats.items():
         if column not in _STAT_COLUMNS:
             continue
-        player_db.update_player_column(player_id, column, value)
-        # Counted as attempted, not as rows changed -- preserving the original
-        # behaviour, which did not inspect rowcount for stat columns.
-        written += 1
+        # Fill, never overwrite: research only completes blanks. A field that
+        # already holds a value -- from the spreadsheet or an earlier fill -- is
+        # left untouched, and a field research found nothing for stays NULL.
+        # Every actual fill is recorded in the stat_updates change log.
+        written += player_db.update_player_column(
+            player_id, column, value, fill_only=True
+        )
 
     for column, value in valuation.items():
         if column not in _VALUATION_COLUMNS:

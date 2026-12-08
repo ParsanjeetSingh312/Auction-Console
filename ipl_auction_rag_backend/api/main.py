@@ -266,7 +266,12 @@ async def lifespan(app: FastAPI):
     try:
         from db import get_player_db
 
-        rows = get_player_db().get_all_players(limit=1000, offset=0)
+        _player_db = get_player_db()
+        # Apply additive, idempotent schema upgrades (e.g. update-tracking) before
+        # the first read, so a database created earlier gains them on deploy.
+        if hasattr(_player_db, "migrate"):
+            _player_db.migrate()
+        rows = _player_db.get_all_players(limit=1000, offset=0)
         loaded = auction_room.load_players(rows)
         # Every other auction room loads the same pool when it is opened.
         from auction.rooms import registry as auction_rooms

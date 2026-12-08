@@ -10,6 +10,7 @@ populated when enriched data becomes available.
 import logging
 import re
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -60,7 +61,12 @@ CREATE TABLE IF NOT EXISTS players (
     bowl_avg REAL,
     bowl_sr REAL,
     econ_vs_lhb REAL,
-    econ_vs_rhb REAL
+    econ_vs_rhb REAL,
+
+    -- Update tracking. updated_at is unix epoch seconds for when this player's
+    -- stats were last written; NULL until the first ingest/research after this
+    -- column was added. Works with the stat_updates log for "what changed" queries.
+    updated_at REAL
 );
 """
 
@@ -69,6 +75,29 @@ CREATE_INDEX_STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS idx_players_cap_status ON players(cap_status);",
     "CREATE INDEX IF NOT EXISTS idx_players_overseas ON players(overseas);",
     "CREATE INDEX IF NOT EXISTS idx_players_name ON players(player_name);",
+]
+
+
+# The change log: one row per stat written, so Scout can answer "what changed"
+# and "when was X updated". Kept in the same database as players so text-to-SQL
+# can query and join it directly. player_name is denormalised so a row stays
+# meaningful even after a full re-ingest renumbers player ids.
+CREATE_STAT_UPDATES_TABLE = """
+CREATE TABLE IF NOT EXISTS stat_updates (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id   INTEGER NOT NULL,
+    player_name TEXT,
+    column_name TEXT NOT NULL,
+    old_value   TEXT,
+    new_value   TEXT,
+    source      TEXT NOT NULL DEFAULT 'ingest',
+    updated_at  REAL NOT NULL
+);
+"""
+
+CREATE_STAT_UPDATES_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_stat_updates_at ON stat_updates(updated_at);",
+    "CREATE INDEX IF NOT EXISTS idx_stat_updates_player ON stat_updates(player_id);",
 ]
 
 
@@ -153,7 +182,32 @@ class SQLiteManager:
             conn.execute(CREATE_PLAYERS_TABLE)
             for idx_sql in CREATE_INDEX_STATEMENTS:
                 conn.execute(idx_sql)
+            conn.execute(CREATE_STAT_UPDATES_TABLE)
+            for idx_sql in CREATE_STAT_UPDATES_INDEXES:
+                conn.execute(idx_sql)
+        self.migrate()
         logger.info("SQLite tables and indexes created at %s", self.db_path)
+
+    def migrate(self) -> None:
+        """
+        Additive, idempotent schema upgrades for a database that already exists.
+
+        Adds players.updated_at and the stat_updates log if they are missing, so
+        a database created before update-tracking gains them on the next startup
+        without a rebuild. Never drops or rewrites anything.
+        """
+        with self._get_connection() as conn:
+            has_players = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='players'"
+            ).fetchone()
+            if has_players:
+                cols = {row["name"] for row in conn.execute("PRAGMA table_info(players)")}
+                if "updated_at" not in cols:
+                    conn.execute("ALTER TABLE players ADD COLUMN updated_at REAL")
+                    logger.info("migrate: added players.updated_at")
+            conn.execute(CREATE_STAT_UPDATES_TABLE)
+            for idx_sql in CREATE_STAT_UPDATES_INDEXES:
+                conn.execute(idx_sql)
 
     def drop_tables(self) -> None:
         """Drop the players table (used during re-ingestion)."""
@@ -187,6 +241,13 @@ class SQLiteManager:
 
         with self._get_connection() as conn:
             conn.executemany(sql, rows)
+            # Stamp the ingest time on every row that did not carry its own, so a
+            # full refresh is dated and "what was updated on <ingest date>" works.
+            if "updated_at" not in columns:
+                conn.execute(
+                    "UPDATE players SET updated_at = ? WHERE updated_at IS NULL",
+                    (time.time(),),
+                )
 
         count = len(rows)
         logger.info("Inserted %d players into SQLite", count)
@@ -219,10 +280,19 @@ class SQLiteManager:
     
     def get_table_schema(self) -> str:
         """
-        Return the CREATE TABLE statement for the players table.
-        Used by the Text-to-SQL module to provide schema context to the LLM.
+        Return the schema the Text-to-SQL module shows the LLM: the players table
+        plus the stat_updates change log, so the model can answer questions about
+        what changed and when.
         """
-        return CREATE_PLAYERS_TABLE.strip()
+        return (
+            CREATE_PLAYERS_TABLE.strip()
+            + "\n\n"
+            + CREATE_STAT_UPDATES_TABLE.strip()
+            + "\n\n-- players.updated_at and stat_updates.updated_at are unix epoch"
+            + " seconds (REAL).\n-- For 'what changed' / 'when was X updated' /"
+            + " 'what was updated on <date>' questions, query stat_updates and"
+            + " compare dates with date(updated_at, 'unixepoch')."
+        )
     
     def get_player_count(self) -> int:
         """Return the number of players in the database."""
@@ -244,6 +314,7 @@ class SQLiteManager:
         value: Any,
         *,
         fill_only: bool = False,
+        source: str = "research",
     ) -> int:
         """
         Set one column on one player. Returns the number of rows changed.
@@ -273,5 +344,33 @@ class SQLiteManager:
         clause = f' AND "{column}" IS NULL' if fill_only else ""
         sql = f'UPDATE players SET "{column}" = ? WHERE id = ?{clause}'
         with self._get_connection() as conn:
+            before = conn.execute(
+                f'SELECT "{column}" AS v, player_name FROM players WHERE id = ?',
+                (player_id,),
+            ).fetchone()
             cursor = conn.execute(sql, (value, player_id))
-            return cursor.rowcount
+            changed = cursor.rowcount
+            # Log the change and stamp the row, but only when a value actually
+            # moved -- a fill_only write that hit nothing, or a write of the same
+            # value, leaves no trace in the change log.
+            old_value = before["v"] if before else None
+            if changed and old_value != value:
+                now = time.time()
+                conn.execute(
+                    "UPDATE players SET updated_at = ? WHERE id = ?", (now, player_id)
+                )
+                conn.execute(
+                    "INSERT INTO stat_updates "
+                    "(player_id, player_name, column_name, old_value, new_value, source, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        player_id,
+                        before["player_name"] if before else None,
+                        column,
+                        None if old_value is None else str(old_value),
+                        None if value is None else str(value),
+                        source,
+                        now,
+                    ),
+                )
+            return changed
