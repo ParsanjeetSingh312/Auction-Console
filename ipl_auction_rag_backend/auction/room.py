@@ -310,6 +310,12 @@ class RoomError(Exception):
         return self.message
 
 
+#: How long a running auction may be without its auctioneer before it no longer
+#: holds its bidders. Long enough for a dropped laptop to come back; short
+#: enough that a room its auctioneer walked out of traps nobody.
+ABANDONED_AFTER_SECONDS = 15 * 60
+
+
 @dataclass
 class AuctionRoom:
     # Which auction this is, when the server is running more than one
@@ -378,6 +384,18 @@ class AuctionRoom:
     on_break: dict[str, Any] | None = None
 
     seats: dict[str, Seat] = field(default_factory=dict)
+    # team_id -> the account bidding for it. Unlike a seat it outlives the
+    # connection while the auction runs: closing the tab is not a way out of
+    # the room, nor a way to SCOUT (see `team_held_by`).
+    bidders: dict[int, int] = field(default_factory=dict)
+    # Whose account each connection is, for `bidders`. Kept for every room;
+    # Seat.account_id is set only where seats are given out by account.
+    _accounts: dict[str, int] = field(default_factory=dict, repr=False)
+    # account -> the rules_version it last acknowledged, so a bidder brought
+    # back to a running auction is not made to read the rules again mid-lot.
+    _acked: dict[int, int] = field(default_factory=dict, repr=False)
+    # When the auctioneer's chair last emptied (Unix time). None while taken.
+    chair_empty_since: float | None = None
     undo_stack: list[Snapshot] = field(default_factory=list)
 
     # team_id -> strategic buffers not yet spent, for this auction.
@@ -619,6 +637,8 @@ class AuctionRoom:
             if seat.acked_version == self.rules_version:
                 return
             seat.acked_version = self.rules_version
+            if client_id in self._accounts:
+                self._acked[self._accounts[client_id]] = self.rules_version
             team = self.team_by_id(seat.team_id)
             self._note(f"{team['code']} acknowledged the briefing")
             self.version += 1
@@ -780,11 +800,21 @@ class AuctionRoom:
                     role="franchise",
                     team_id=team_id,
                     display_name=display_name,
-                    acked_version=previous.acked_version if previous else None,
+                    acked_version=previous.acked_version if previous else self._acked.get(account_id),
                     account_id=account_id if by_account else None,
                 )
 
             self.seats[client_id] = seat
+            if account_id is not None:
+                self._accounts[client_id] = account_id
+            self.bidders = {
+                team: holder for team, holder in self.bidders.items()
+                if team != seat.team_id and holder != account_id
+            }
+            if seat.role == "auctioneer":
+                self.chair_empty_since = None
+            elif account_id is not None and seat.team_id is not None:
+                self.bidders[seat.team_id] = account_id
             label = (
                 "the auctioneer"
                 if seat.role == "auctioneer"
@@ -797,8 +827,13 @@ class AuctionRoom:
     async def leave(self, client_id: str) -> None:
         async with self._lock:
             seat = self.seats.pop(client_id, None)
+            self._accounts.pop(client_id, None)
             if seat is None:
                 return
+            if seat.role == "auctioneer":
+                self.chair_empty_since = time.time()
+            elif self.phase != "live":
+                self.bidders.pop(seat.team_id, None)
             label = (
                 "the auctioneer"
                 if seat.role == "auctioneer"
@@ -806,6 +841,29 @@ class AuctionRoom:
             )
             self._note(f"{label} left the room")
             self.version += 1
+
+    def _seat_bidders(self) -> None:
+        """Only those seated now are bidding: an auction starting, or starting over."""
+        self.bidders = {
+            seat.team_id: self._accounts[client_id]
+            for client_id, seat in self.seats.items()
+            if seat.role == "franchise" and seat.team_id is not None and client_id in self._accounts
+        }
+
+    def team_held_by(self, account_id: int) -> int | None:
+        """
+        The franchise this account is bidding for in a running auction, or None.
+
+        Such an account stays in the room until the auction ends, connected or
+        not. An auction whose auctioneer has been gone for
+        ABANDONED_AFTER_SECONDS holds nobody.
+        """
+        if self.phase != "live":
+            return None
+        gone = self.chair_empty_since
+        if gone is not None and time.time() - gone > ABANDONED_AFTER_SECONDS:
+            return None
+        return next((team for team, holder in self.bidders.items() if holder == account_id), None)
 
     def connected_team_ids(self) -> set[int]:
         return {s.team_id for s in self.seats.values() if s.team_id is not None}
@@ -1192,6 +1250,7 @@ class AuctionRoom:
                     about="start_auction",
                 )
             self._checkpoint()
+            self._seat_bidders()
             self.phase = "live"
             if self.started_at is None:
                 self.started_at = time.time()
@@ -1384,6 +1443,7 @@ class AuctionRoom:
             self.on_break = None
             self.draw_history = []
             self._clear_lot_queue()
+            self._seat_bidders()
             self.phase = "lobby"
             self.started_at = None
             self.finished_at = None

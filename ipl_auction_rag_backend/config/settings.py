@@ -397,6 +397,16 @@ class Settings(BaseSettings):
     # unauthenticated ingest lets anyone who can reach the API wipe and rebuild
     # the pool.
     ADMIN_API_KEY: str = ""
+
+    # The proxies allowed to say who a visitor is (X-Forwarded-For) and that
+    # they came over https (X-Forwarded-Proto): addresses or ranges, comma
+    # separated. The default is every private range, where a host's proxy or
+    # Nginx connects from. "*" trusts anyone, which lets a visitor invent an
+    # address and with it a fresh SCOUT allowance. If the deployed site stops
+    # marking its cookie Secure, the proxy is outside this list: add it.
+    FORWARDED_ALLOW_IPS: str = (
+        "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7"
+    )
     
     # --- Retrieval Config ---
     VECTOR_SEARCH_TOP_K: int = 20
@@ -530,8 +540,9 @@ class Settings(BaseSettings):
     SCOUT_SIMILARITY_BAND: float = 0.06
 
     # --- Graph ---
-    # Named .db rather than .sqlite so the existing .gitignore rule for
-    # data/database/*.db already covers it. Checkpoints are state, not source.
+    # No longer written: SCOUT's graph keeps no checkpoints since 2026-12, and
+    # the conversation is in SCOUT_MEMORY_PATH. Kept so an existing
+    # deployment's setting still loads; a file left here can be deleted.
     SCOUT_CHECKPOINT_PATH: str = str(
         Path(__file__).resolve().parent.parent / "data" / "database" / "scout_checkpoints.db"
     )

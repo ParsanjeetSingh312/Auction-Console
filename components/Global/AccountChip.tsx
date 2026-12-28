@@ -155,7 +155,7 @@ export default function AccountChip() {
             className={`${item} border-t border-white/10`}
             onClick={async () => {
               setOpen(false);
-              await logOut();
+              if (!(await logOut())) return;
               navigate("/");
             }}
           >

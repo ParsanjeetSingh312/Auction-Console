@@ -846,31 +846,6 @@ def _check_scout(settings: Settings, report: EnvReport) -> None:
                 )
             )
 
-    # --- where the graph keeps its memory ---------------------------------
-    checkpoint = Path(settings.SCOUT_CHECKPOINT_PATH)
-    if checkpoint.is_file():
-        report.findings.append(Finding("SCOUT_CHECKPOINT_PATH", Severity.OK, str(checkpoint)))
-    elif checkpoint.parent.is_dir():
-        # Absent is the correct state before SCOUT has ever run; the graph
-        # creates it. Only an unwritable parent is worth flagging.
-        report.findings.append(
-            Finding(
-                "SCOUT_CHECKPOINT_PATH",
-                Severity.OK,
-                f"not created yet - the graph will make it at {checkpoint}",
-            )
-        )
-    else:
-        report.findings.append(
-            Finding(
-                "SCOUT_CHECKPOINT_PATH",
-                Severity.DEGRADED,
-                f"the directory {checkpoint.parent} does not exist, so "
-                "conversations cannot be checkpointed",
-                "Create the directory, or point SCOUT_CHECKPOINT_PATH elsewhere.",
-            )
-        )
-
     # --- the research store -----------------------------------------------
     if not (settings.SCOUT_COLLECTION_NAME or "").strip():
         report.findings.append(

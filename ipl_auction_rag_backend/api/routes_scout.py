@@ -28,7 +28,6 @@ import json
 import logging
 import sqlite3
 import time
-import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Literal
@@ -44,6 +43,7 @@ from scout.graph.state import ScoutInput, ScoutOutput
 from scout.schemas.queries import QUESTION_MAX_LENGTH, TeamContext
 
 from api.auth import require_admin
+from api.routes_accounts import account_from_request
 from api.scout_quota import scout_allowance, use_scout_allowance
 
 logger = logging.getLogger(__name__)
@@ -95,15 +95,10 @@ class AdviseRequest(BaseModel):
     #: Seconds for the whole turn. The console should send something short
     #: while a lot is live -- the room opens one for seven seconds.
     budget_seconds: float | None = Field(default=None, gt=0, le=120)
-    #: The checkpoint key. The same value resumes a conversation; a different
-    #: one starts fresh.
-    #:
-    #: Unset means a new thread per request. It used to default to the literal
-    #: string "default", which made every caller in the building share one
-    #: conversation and one checkpoint -- so a question about keepers resumed
-    #: from a question about all-rounders, and the notes arrived merged.
-    #: Sharing a thread should be something a caller opts into by naming it.
-    thread_id: str | None = Field(default=None, min_length=1, max_length=64)
+    #: The conversation. The same value resumes it; a different one starts
+    #: fresh; unset is a question on its own. A signed-in user's conversation
+    #: opens for that account only (scout/memory.py).
+    thread_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
 class ResearchRequest(BaseModel):
@@ -147,8 +142,6 @@ class ScoutHealthResponse(BaseModel):
     hermes_reachable: bool | None = None
 
     # --- graph ---
-    checkpoint_path: str
-    checkpoint_exists: bool = False
     graph_ready: bool = False
     #: The compiled graph's nodes and edges, read off the graph itself rather
     #: than described by hand, so this cannot claim a shape the code lacks.
@@ -249,6 +242,10 @@ def _team_context(team_id: int | None, room_code: str | None = None) -> tuple[Te
         if entry is None:
             return None, ["No auction room with that code; answering without budget context."]
         room = entry.room
+        if room.phase == "live":
+            # Live Bidding is on what each franchise already knows. The console
+            # keeps SCOUT away from bidders; this keeps a purse out of it too.
+            return None, ["That auction is running; answering without budget context."]
         team = room.team_by_id(team_id)
         if team is None:
             return None, [f"No franchise with id {team_id}; answering without budget context."]
@@ -266,8 +263,14 @@ def _team_context(team_id: int | None, room_code: str | None = None) -> tuple[Te
                       "answering without budget context."]
 
 
+async def _owner(request: Request) -> int | None:
+    """The signed-in account asking, whose conversations are theirs alone."""
+    account = await asyncio.to_thread(account_from_request, request)
+    return account.id if account else None
+
+
 @router.post("/advise", response_model=ScoutOutput, dependencies=[Depends(use_scout_allowance)])
-async def advise(request: AdviseRequest) -> ScoutOutput:
+async def advise(request: AdviseRequest, owner: int | None = Depends(_owner)) -> ScoutOutput:
     """
     Ask SCOUT who to bid on.
 
@@ -287,8 +290,8 @@ async def advise(request: AdviseRequest) -> ScoutOutput:
                 on_block_player_id=request.on_block_player_id,
                 budget_seconds=request.budget_seconds,
                 thread_id=request.thread_id,
+                owner_id=owner,
             ),
-            thread_id=request.thread_id or f"req-{uuid.uuid4().hex[:16]}",
         )
     except Exception as exc:  # noqa: BLE001
         logger.error("SCOUT advise failed: %s", exc, exc_info=True)
@@ -342,7 +345,9 @@ def _sse(payload: dict[str, Any]) -> str:
 
 
 @router.post("/advise/stream", dependencies=[Depends(use_scout_allowance)])
-async def advise_stream(request: AdviseRequest) -> StreamingResponse:
+async def advise_stream(
+    request: AdviseRequest, owner: int | None = Depends(_owner)
+) -> StreamingResponse:
     """
     The same answer as `/advise`, with the graph's progress as it happens.
 
@@ -370,7 +375,6 @@ async def advise_stream(request: AdviseRequest) -> StreamingResponse:
     from scout.graph.workflow import compiled, output_from, remember_turn
 
     team, team_notes = _team_context(request.team_id, request.room)
-    thread_id = request.thread_id or f"req-{uuid.uuid4().hex[:16]}"
 
     async def events() -> AsyncIterator[str]:
         started = time.perf_counter()
@@ -385,18 +389,18 @@ async def advise_stream(request: AdviseRequest) -> StreamingResponse:
         final: dict[str, Any] = {}
 
         try:
-            app = await compiled()
+            app = compiled()
             payload = ScoutInput(
                 question=request.question,
                 team=team,
                 on_block_player_id=request.on_block_player_id,
                 budget_seconds=request.budget_seconds,
                 thread_id=request.thread_id,
+                owner_id=owner,
             )
 
             async for mode, chunk in app.astream(
                 payload.model_dump(),
-                {"configurable": {"thread_id": thread_id}},
                 stream_mode=["tasks", "updates", "values"],
             ):
                 if mode == "tasks":
@@ -434,7 +438,7 @@ async def advise_stream(request: AdviseRequest) -> StreamingResponse:
 
             output = output_from(final, time.perf_counter() - started)
             output = output.model_copy(update={"notes": team_notes + output.notes})
-            output = await remember_turn(request.thread_id, request.question, output)
+            output = await remember_turn(request.thread_id, request.question, output, owner)
             yield _sse({"type": "result", "output": output.model_dump(mode="json")})
 
         except Exception as exc:  # noqa: BLE001
@@ -460,6 +464,10 @@ async def advise_stream(request: AdviseRequest) -> StreamingResponse:
     )
 
 
+#: One ingest at a time: each downloads an archive and rewrites the pool.
+_research_lock = asyncio.Lock()
+
+
 @router.post(
     "/research",
     response_model=ScoutOutput,
@@ -475,12 +483,15 @@ async def research(request: ResearchRequest | None = None) -> ScoutOutput:
     """
     from scout.agents.data_researcher import research as run_research
 
+    if _research_lock.locked():
+        raise HTTPException(status_code=409, detail="A research run is already in progress.")
     payload = request or ResearchRequest()
     try:
-        batch = await run_research(
-            seasons_back=payload.seasons_back,
-            apply_to_players=payload.apply_to_players,
-        )
+        async with _research_lock:
+            batch = await run_research(
+                seasons_back=payload.seasons_back,
+                apply_to_players=payload.apply_to_players,
+            )
     except Exception as exc:  # noqa: BLE001
         logger.error("SCOUT research failed: %s", exc, exc_info=True)
         raise HTTPException(
@@ -505,15 +516,19 @@ _THREAD_ID = Path_(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
 @router.get("/thread/{thread_id}")
-async def thread_usage(thread_id: str = _THREAD_ID) -> dict[str, Any]:
+async def thread_usage(
+    thread_id: str = _THREAD_ID, owner: int | None = Depends(_owner)
+) -> dict[str, Any]:
     """How much this conversation remembers: turns, tokens and the limit."""
     from scout import memory
 
-    return await asyncio.to_thread(memory.thread_usage, thread_id)
+    return await asyncio.to_thread(memory.thread_usage, thread_id, owner)
 
 
 @router.post("/thread/{thread_id}/compact")
-async def thread_compact(thread_id: str = _THREAD_ID) -> dict[str, Any]:
+async def thread_compact(
+    thread_id: str = _THREAD_ID, owner: int | None = Depends(_owner)
+) -> dict[str, Any]:
     """
     Fold every turn but the last few into a short summary.
 
@@ -523,17 +538,19 @@ async def thread_compact(thread_id: str = _THREAD_ID) -> dict[str, Any]:
     """
     from scout import memory
 
-    before = await asyncio.to_thread(memory.thread_usage, thread_id)
-    after = (await asyncio.to_thread(memory.compact, thread_id)).usage()
+    before = await asyncio.to_thread(memory.thread_usage, thread_id, owner)
+    after = (await asyncio.to_thread(memory.compact, thread_id, owner=owner)).usage()
     return {**after, "tokens_before": before["tokens"]}
 
 
 @router.delete("/thread/{thread_id}")
-async def thread_clear(thread_id: str = _THREAD_ID) -> dict[str, Any]:
+async def thread_clear(
+    thread_id: str = _THREAD_ID, owner: int | None = Depends(_owner)
+) -> dict[str, Any]:
     """Forget a conversation: the drawer's New chat."""
     from scout import memory
 
-    return {"cleared": await asyncio.to_thread(memory.clear, thread_id)}
+    return {"cleared": await asyncio.to_thread(memory.clear, thread_id, owner)}
 
 
 # ---------------------------------------------------------------------------
@@ -701,7 +718,6 @@ async def scout_health(
         )
 
     # --- graph -------------------------------------------------------------
-    checkpoint = Path(settings.SCOUT_CHECKPOINT_PATH)
     shape: dict[str, Any] | None = None
     try:
         from scout.graph.workflow import graph_shape
@@ -730,8 +746,6 @@ async def scout_health(
         hermes_configured=bool(hermes_url),
         hermes_base_url=hermes_url or None,
         hermes_reachable=reachable,
-        checkpoint_path=str(checkpoint),
-        checkpoint_exists=checkpoint.is_file(),
         graph_ready=shape is not None,
         graph=shape,
         notes=notes,

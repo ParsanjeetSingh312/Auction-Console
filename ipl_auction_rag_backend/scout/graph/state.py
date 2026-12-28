@@ -50,29 +50,6 @@ from scout.schemas.queries import (
     TeamContext,
 )
 
-#: Every Pydantic type that travels in the state and therefore through the
-#: checkpointer. LangGraph's msgpack serde accepts unregistered types today
-#: with a deprecation warning and "will be blocked in a future version" -- so
-#: they are declared here rather than left to a default that is on its way out.
-#: Nested models need their own entry: AdvisorRecommendation carries Candidate,
-#: ResearchBatch carries the whole PlayerUpdate tree, and each is encoded as
-#: its own extension type.
-SCOUT_CHECKPOINT_TYPES: tuple[tuple[str, str], ...] = (
-    ("scout.graph.state", "HermesTurn"),
-    ("scout.graph.state", "RetrievedRef"),
-    ("scout.schemas.queries", "Constraints"),
-    ("scout.schemas.queries", "TeamContext"),
-    ("scout.schemas.queries", "Candidate"),
-    ("scout.schemas.queries", "AdvisorRecommendation"),
-    ("scout.schemas.player", "SourceRef"),
-    ("scout.schemas.player", "PlayerMatch"),
-    ("scout.schemas.player", "PlayerStatUpdate"),
-    ("scout.schemas.player", "PlayerValuation"),
-    ("scout.schemas.player", "PlayerFact"),
-    ("scout.schemas.player", "PlayerUpdate"),
-    ("scout.schemas.player", "ResearchBatch"),
-)
-
 #: Which branch the supervisor sends a turn down. Named for what the user wants,
 #: not for which node runs, so a future third branch does not require renaming
 #: the two that exist.
@@ -174,6 +151,9 @@ class ScoutInput(BaseModel):
     #: turns before it are read back so a follow-up is understood; unset, the
     #: question stands alone.
     thread_id: str | None = Field(default=None, max_length=64)
+    #: The signed-in account asking, set by the route from the session. A
+    #: conversation that belongs to an account opens for that account only.
+    owner_id: int | None = None
 
 
 class ScoutOutput(BaseModel):
@@ -231,6 +211,7 @@ class ScoutState(TypedDict, total=False):
     team: TeamContext | None
     on_block_player_id: int | None
     thread_id: str | None
+    owner_id: int | None
 
     # --- supervisor ---
     constraints: Constraints
@@ -371,17 +352,3 @@ def elapsed(state: ScoutState) -> float:
     """Wall-clock seconds since the turn began, for ScoutOutput."""
     started = state.get("started_at")
     return 0.0 if started is None else max(0.0, time.time() - started)
-
-def make_serde():
-    """
-    A checkpoint serializer that knows SCOUT's types by name.
-
-    `SqliteSaver(conn, serde=...)` takes one; `SqliteSaver.from_conn_string`
-    does not, so workflow.py opens the connection itself. Imported lazily so
-    that reading a type definition out of this module does not pull in the
-    checkpoint machinery -- the environment check and the schema tests both
-    import this file and neither of them checkpoints anything.
-    """
-    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
-
-    return JsonPlusSerializer(allowed_msgpack_modules=list(SCOUT_CHECKPOINT_TYPES))

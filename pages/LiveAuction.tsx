@@ -32,7 +32,8 @@ import { motion, useReducedMotion } from "framer-motion";
 import gsap from "gsap";
 import { Gavel } from "lucide-react";
 
-import { createRoom, currentRoom, enterRoom, leaveRoom, markRoomClaimed, normaliseRoomCode, useRoom } from "../console/auctionRoom";
+import { mayLeaveAuction, setHeld, setPresence, useAuctionLock } from "../console/auctionLock";
+import { createRoom, currentRoom, DEFAULT_ROOM, enterRoom, leaveRoom, markRoomClaimed, normaliseRoomCode, useRoom } from "../console/auctionRoom";
 import { money } from "../console/format";
 import { franchiseByCode } from "../console/franchises";
 import { cardVariants, gridVariants } from "../console/motion";
@@ -169,6 +170,7 @@ function LiveAuctionInner() {
     // So the intent goes in the URL, which is the one thing that does survive.
     // `replace` rather than `assign`: the seat has been given up, and a back
     // button that appears to return you to it is a lie.
+    if (!mayLeaveAuction()) return; // bidding in a running auction
     const url = new URL(window.location.href);
     url.searchParams.set("seat", "pick");
     window.location.replace(url.toString());
@@ -176,6 +178,40 @@ function LiveAuctionInner() {
 
   const phase = socket.state?.phase ?? "lobby";
   const role = socket.seat?.role ?? null;
+
+  /*
+    A bidder is held in the room while the auction runs (console/auctionLock.ts),
+    and one who comes back after a refresh is put straight back in their seat.
+    The first tries can meet their own old connection still closing, so it is
+    tried a few times; after that the room's own reason stands on the picker.
+  */
+  const here = useRoom();
+  const { held } = useAuctionLock();
+  const { claimSeat, status } = socket;
+  const teamId = socket.seat?.team_id ?? null;
+  const code = here.code ?? DEFAULT_ROOM;
+  useEffect(() => {
+    setPresence(role === "auctioneer" || role === "franchise" ? role : null);
+    return () => setPresence(null);
+  }, [role]);
+  useEffect(() => {
+    if (role === "auctioneer") setHeld(null);
+    else if (role === "franchise" && teamId !== null) setHeld(phase === "live" ? { room: code, teamId } : null);
+  }, [role, teamId, phase, code]);
+  useEffect(() => {
+    if (role === null && socket.state && phase !== "live") setHeld(null);
+  }, [role, phase, socket.state]);
+  useEffect(() => {
+    if (role !== null || phase !== "live" || status !== "open" || held?.room !== code) return;
+    let tries = 0;
+    const claim = () => {
+      tries += 1;
+      if (tries <= 4) claimSeat({ role: "franchise", teamId: held.teamId });
+    };
+    claim();
+    const timer = window.setInterval(claim, 2000);
+    return () => window.clearInterval(timer);
+  }, [role, phase, status, held, code, claimSeat]);
 
   /*
     The layer every screen below renders on top of itself: the toasts, and the
@@ -807,6 +843,7 @@ function RoomBar({ socket }: { socket: ReturnType<typeof useAuctionSocket> }) {
       <button
         type="button"
         onClick={() => {
+          if (!mayLeaveAuction()) return;
           socket.queueSeat(null);
           leaveRoom();
         }}

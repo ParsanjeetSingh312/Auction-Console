@@ -42,6 +42,7 @@ from aucteam.aucteam_schema import (
     TeamReport,
     ValidateResponse,
 )
+from api.scout_quota import no_scout_while_bidding
 from aucteam.tiers import to_card
 from db import get_player_db
 
@@ -154,7 +155,10 @@ async def require_aucteam(request: Request) -> None:
         raise HTTPException(status_code=403, detail="AUCTEAM is for Delegate accounts. Sign up with a Delegate account.")
 
 
-@router.post("/report", response_model=TeamReport, dependencies=[Depends(require_aucteam)])
+@router.post(
+    "/report", response_model=TeamReport,
+    dependencies=[Depends(require_aucteam), Depends(no_scout_while_bidding)],
+)
 async def report(payload: ReportRequest) -> TeamReport:
     roster = await asyncio.to_thread(_roster, payload.player_ids)
     metrics = compute_metrics(roster)

@@ -36,13 +36,13 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import TypeAdapter, ValidationError
 
 from accounts import activity, invites, notifications, passes
 from accounts import store as accounts
 from accounts.store import Account
-from api.routes_accounts import COOKIE, origin_allowed
+from api.routes_accounts import COOKIE, account_from_request, origin_allowed
 from auction.report_card import build_team_card
 from auction.auction_book import build_franchise_report
 from auction.auction_book_pdf import render_franchise_pdf
@@ -194,6 +194,13 @@ def manager_for(entry: RoomEntry) -> ConnectionManager:
     return manager
 
 
+#: Told to an account that is bidding in one running auction and tries another.
+ALREADY_IN_AUCTION = (
+    "You are already in an auction room, and its auction is still running. "
+    "You can join another room once it ends."
+)
+
+
 async def _refuse(websocket: WebSocket, code: int, message: str) -> None:
     """
     Turn a connection away with a reason. Accepted first, because a socket
@@ -278,6 +285,9 @@ async def auction_socket(
                 if room_type == "auctioneer"
                 else "Only a Delegate account can create a delegate room.",
             )
+            return
+        if registry.held_by(account.id) is not None:
+            await _refuse(websocket, 4403, ALREADY_IN_AUCTION)
             return
         # Creating a room costs its kind of pass: an A-pass for an auctioneer
         # room, a D-pass for a delegate room. Admins pay nothing.
@@ -425,6 +435,9 @@ async def _dispatch(
         return
 
     if kind == "join":
+        held = registry.held_by(account.id) if account is not None else None
+        if held is not None and held[0].room is not room:
+            raise RoomError(ALREADY_IN_AUCTION, about="join")
         # A franchise seat in an account-run room costs a Delegate or Free
         # account one D-pass, once per room: reconnecting is free, and a
         # seat refused below gives the pass straight back.
@@ -680,6 +693,24 @@ async def get_squad(team: int, room: str | None = None) -> dict[str, Any]:
     if found is None:
         raise HTTPException(status_code=404, detail="No franchise with that id in this room.")
     return found
+
+
+@router.get("/held")
+async def get_held(request: Request) -> dict[str, Any]:
+    """
+    The running auction the caller is bidding in, or null.
+
+    A bidder stays in the room until the auction ends. The console asks this on
+    every page, so a refresh or a second tab goes back to the room. The room
+    code is only ever told to an account already seated there.
+    """
+    account = await asyncio.to_thread(account_from_request, request)
+    held = registry.held_by(account.id) if account else None
+    if held is None:
+        return {"held": None}
+    entry, team_id = held
+    team = entry.room.team_by_id(team_id) or {}
+    return {"held": {"room": entry.code, "team_id": team_id, "team_name": team.get("name")}}
 
 
 @router.get("/rooms/stats")

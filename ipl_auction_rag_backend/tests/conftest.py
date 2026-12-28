@@ -63,3 +63,14 @@ def _ecosystem_off_by_default():
     finally:
         (settings.PASSES_ENFORCED, settings.SCOUT_FREE_LIMIT, settings.TIER_GATES,
          settings.AUTO_DRAW) = original
+
+
+@pytest.fixture(autouse=True)
+def _real_model_call_restored(monkeypatch):
+    """
+    Several tests assign a fake straight onto llm_provider.complete. Put the real
+    one back after each test, so a fake never answers for the next file.
+    """
+    from rag import llm_provider
+
+    monkeypatch.setattr(llm_provider, "complete", llm_provider.complete)

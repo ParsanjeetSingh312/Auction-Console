@@ -220,10 +220,11 @@ class TestIntent:
         assert classify_intent("Which team does he play for?", about_a_player=True) == "news"
         assert classify_intent("Which team does he play for?", about_a_player=False) == "advise"
 
-    def test_refresh_is_still_research(self):
+    def test_no_question_is_classified_as_an_ingest(self):
+        # Only server code sets "research"; see tests/test_scout_access.py.
         from scout.graph.workflow import classify_intent
 
-        assert classify_intent("refresh the data") == "research"
+        assert classify_intent("refresh the data") == "advise"
 
 
 class TestNamedPlayers:

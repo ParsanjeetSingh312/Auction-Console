@@ -374,8 +374,7 @@ async def lifespan(app: FastAPI):
 
     # Release the Postgres pool. A no-op on SQLite, which holds nothing between
     # calls. Left open, pooled connections keep non-daemon threads alive and the
-    # process finishes serving and then sits there looking hung -- the same
-    # failure mode the SCOUT checkpointer has, handled just below.
+    # process finishes serving and then sits there looking hung.
     try:
         from db import close_player_db
 
@@ -383,20 +382,6 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001 - shutdown must not raise
         logger.warning("Could not close the player database: %s", exc)
 
-    # Release SCOUT's checkpointer.
-    #
-    # aiosqlite runs its connection on a thread that is NOT a daemon, so a
-    # process that never closes it never exits -- it finishes serving, returns
-    # from the loop, and then sits there looking hung. Under `uvicorn --reload`
-    # that means every reload leaks a thread and eventually the port.
-    try:
-        from scout.graph.workflow import aclose as scout_aclose
-
-        await scout_aclose()
-        logger.info("SCOUT checkpointer closed")
-    except Exception as exc:  # noqa: BLE001 - shutdown must not raise
-        logger.warning("Could not close the SCOUT checkpointer: %s", exc)
-    
     logger.info("IPL Auction RAG Backend shutting down...")
 
 
@@ -608,5 +593,5 @@ if __name__ == "__main__":
         host=host,
         port=port,
         proxy_headers=True,
-        forwarded_allow_ips="*",
+        forwarded_allow_ips=settings.FORWARDED_ALLOW_IPS,
     )

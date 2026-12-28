@@ -22,7 +22,7 @@
  * standing ask and this franchise's purse — a jumpbid is a request like any
  * other bid, not an instruction.
  */
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 
 import { countryLabel, headlineFor } from "../../console/format";
 import type { AuctionEngine } from "../../console/useAuctionEngine";
@@ -44,18 +44,9 @@ export default function SocketBlock({ socket, engine, onLeave }: SocketBlockProp
   const seat = socket.seat;
   const myTeam = socket.myTeam;
 
-  // A franchise cannot leave a running auction: no leave control, and a
-  // warning before the tab is closed or reloaded.
+  // A franchise cannot leave a running auction: no leave control here, and
+  // AuctionLockGuard answers every other way out.
   const locked = seat?.role === "franchise" && room?.phase === "live";
-  useEffect(() => {
-    if (!locked) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [locked]);
 
   /**
    * The room's lot, restated for the view.

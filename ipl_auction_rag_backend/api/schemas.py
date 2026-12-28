@@ -2,15 +2,22 @@
 schemas.py
 Pydantic V2 request/response models for the IPL Auction RAG API.
 """
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
 
 
 # --------------- Request Models ---------------
 
 class ChatMessage(BaseModel):
     """A single message in chat history."""
-    role: str = Field(..., description="Message role: 'user' or 'assistant'")
-    content: str = Field(..., description="Message content")
+    role: Literal["user", "assistant"] = Field(..., description="Message role: 'user' or 'assistant'")
+    content: str = Field(..., description="Message content; only the first 4,000 characters are used")
+
+    @field_validator("content")
+    @classmethod
+    def _bounded(cls, value: str) -> str:
+        return value[:4000]
 
 
 class QueryRequest(BaseModel):
@@ -25,6 +32,12 @@ class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=500, description="Chat message")
     history: list[ChatMessage] | None = Field(default=None, description="Previous conversation history")
     top_k: int = Field(default=5, ge=1, le=20, description="Number of context documents")
+
+    @field_validator("history")
+    @classmethod
+    def _recent(cls, value: list[ChatMessage] | None) -> list[ChatMessage] | None:
+        """The last 20 turns: history is the caller's text and goes into a paid prompt."""
+        return value[-20:] if value else value
 
 
 class IngestRequest(BaseModel):

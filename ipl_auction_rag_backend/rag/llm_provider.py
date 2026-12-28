@@ -111,6 +111,28 @@ class LLMError(RuntimeError):
         self.retriable = retriable
 
 
+def _failed(provider: str, detail: object, *, status: int | None = None) -> LLMError:
+    """
+    A provider's failure: its own words to the log, a plain reason to the caller.
+
+    LLMError messages travel in `notes` to the browser, and a vendor's error
+    text can name the account behind the key.
+    """
+    status = status or getattr(detail, "status_code", None)
+    logger.warning("%s error%s: %s", provider, f" {status}" if status else "", str(detail)[:500])
+    if status == 429:
+        reason = "is over its usage limit"
+    elif status in (401, 403):
+        reason = "rejected its API key"
+    elif status is not None and status < 500:
+        reason = "refused the request"
+    elif status is not None:
+        reason = "is unavailable"
+    else:
+        reason = "could not be reached"
+    return LLMError(f"{provider} {reason}.")
+
+
 def _clean(value: str | None) -> str:
     raw = (value or "").strip()
     return "" if raw.lower() in _PLACEHOLDERS else raw
@@ -387,7 +409,7 @@ def _complete_gemini(
             detail = response.json().get("error", {}).get("message", detail)
         except ValueError:
             pass
-        raise LLMError(f"Gemini returned {response.status_code}: {detail}")
+        raise _failed("Gemini", detail, status=response.status_code)
 
     data = response.json()
     candidates = data.get("candidates") or []
@@ -442,7 +464,7 @@ def _complete_groq(
             **({"response_format": {"type": "json_object"}} if json_object else {}),
         )
     except Exception as exc:  # noqa: BLE001 — the SDK raises a family of errors
-        raise LLMError(f"Groq call failed: {exc}") from exc
+        raise _failed("Groq", exc) from exc
 
     content = response.choices[0].message.content
     if not content or not content.strip():
@@ -465,7 +487,7 @@ def _gemini_post(
             timeout=timeout,
         )
     except httpx.HTTPError as exc:
-        raise LLMError(f"Could not reach the Gemini API: {exc}") from exc
+        raise _failed("Gemini", exc) from exc
 
 
 def _complete_hermes(
@@ -514,11 +536,10 @@ def _complete_hermes(
         response = httpx.post(f"{base}/chat/completions", json=payload,
                               headers=headers, timeout=timeout)
     except httpx.HTTPError as exc:
-        raise LLMError(f"Could not reach Hermes at {base}: {exc}") from exc
+        raise _failed("Hermes", exc) from exc
 
     if response.status_code != 200:
-        detail = response.text[:200].replace("\n", " ")
-        raise LLMError(f"Hermes returned {response.status_code}: {detail}")
+        raise _failed("Hermes", response.text, status=response.status_code)
 
     try:
         choices = response.json().get("choices") or []
@@ -526,7 +547,8 @@ def _complete_hermes(
     except (ValueError, KeyError, IndexError) as exc:
         # A server that speaks "OpenAI-compatible" loosely lands here. Naming
         # the shape problem beats a KeyError three frames up.
-        raise LLMError(f"Hermes returned an unreadable response: {exc}") from exc
+        logger.warning("Hermes returned an unreadable response: %s", exc)
+        raise LLMError("Hermes returned an unreadable response.") from exc
 
     if not text:
         raise LLMError("Hermes returned an empty answer.")
@@ -589,7 +611,7 @@ def _complete_anthropic(
             **({"system": system} if system else {}),
         )
     except Exception as exc:  # noqa: BLE001 - the SDK raises a family of errors
-        raise LLMError(f"Anthropic call failed: {exc}") from exc
+        raise _failed("Anthropic", exc) from exc
 
     if getattr(response, "stop_reason", None) == "refusal":
         raise LLMError("Anthropic declined to answer this prompt.", retriable=False)

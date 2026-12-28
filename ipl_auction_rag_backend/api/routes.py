@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["RAG Search"])
 
 
-@router.post("/search", response_model=SearchResponse)
+@router.post("/search", response_model=SearchResponse, dependencies=[Depends(use_scout_allowance)])
 async def search(request: QueryRequest) -> SearchResponse:
     """
     Hybrid RAG search endpoint.
