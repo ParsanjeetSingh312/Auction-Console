@@ -177,6 +177,12 @@ export interface IntroStageOptions {
   opening?: "strike" | "delivery";
   /** Called after the first frame has actually been drawn. */
   onReady?: () => void;
+  /**
+   * Called before each step of the build with how far along it is (0..1) and
+   * what comes next. The build waits for the returned promise, which is where
+   * the loading screen gets to paint. Rejecting abandons the build.
+   */
+  onStep?: (at: number, label: string) => Promise<void>;
 }
 
 /* ------------------------------------------------------------- textures -- */
@@ -771,9 +777,38 @@ function stepBody(b: Body, dt: number) {
 
 /* ------------------------------------------------------------------ stage -- */
 
-export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "strike" }: IntroStageOptions): IntroStage {
+/**
+ * Build the stage in steps, so the page can paint between them. Same scene as
+ * a single synchronous build, in the same order. An abandoned or failed build
+ * releases what it had made.
+ */
+export async function createIntroStage(host: HTMLElement, options: IntroStageOptions): Promise<IntroStage> {
+  const made: Made = { disposables: [], renderer: null };
+  try {
+    return await buildStage(host, options, made);
+  } catch (error) {
+    for (const d of made.disposables) d.dispose();
+    made.renderer?.dispose();
+    made.renderer?.domElement.remove();
+    throw error;
+  }
+}
+
+interface Made {
+  disposables: Array<{ dispose(): void }>;
+  renderer: THREE.WebGLRenderer | null;
+}
+
+async function buildStage(
+  host: HTMLElement,
+  { tier, onReady, opening = "strike", onStep }: IntroStageOptions,
+  made: Made,
+): Promise<IntroStage> {
+  const step = async (at: number, label: string) => {
+    await onStep?.(at, label);
+  };
   const cast = opening === "delivery";
-  const disposables: Array<{ dispose(): void }> = [];
+  const disposables = made.disposables;
   const track = <T extends { dispose(): void }>(x: T) => {
     disposables.push(x);
     return x;
@@ -784,6 +819,7 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
     powerPreference: "high-performance",
     stencil: false,
   });
+  made.renderer = renderer;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, tier === 3 ? 1.75 : tier === 2 ? 1.5 : 1.25));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0;
@@ -820,6 +856,7 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
   sky.position.z = PITCH_Z;
   scene.add(sky);
 
+  await step(0.08, "Mowing the outfield");
   /* ---- ground ---- */
   const groundR = STAND_INNER + 1;
   const grassMap = track(grassTexture(tier === 1 ? 1024 : 2048, groundR));
@@ -842,6 +879,7 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
   ground.receiveShadow = true;
   scene.add(ground);
 
+  await step(0.2, "Rolling the pitch");
   const pitchMap = track(pitchTexture());
   pitchMap.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const pitch = new THREE.Mesh(
@@ -893,6 +931,7 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
   boards.position.set(0, 0.45, PITCH_Z);
   scene.add(boards);
 
+  await step(0.32, "Filling the stands");
   /* ---- stands ---- */
   // One profile, lathed: pitch-side wall, lower tier, concourse, upper tier, back wall.
   const profile = [
@@ -1000,6 +1039,7 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
   crowd.frustumCulled = false;
   scene.add(crowd);
 
+  await step(0.45, "Raising the floodlights");
   /* ---- floodlight towers ---- */
   const glow = track(glowTexture());
   const mastMat = track(new THREE.MeshStandardMaterial({ color: "#2a3242", roughness: 0.6, metalness: 0.5 }));
@@ -1154,6 +1194,7 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
   rim.position.set(30, 30, 50);
   scene.add(rim);
 
+  await step(0.55, "Setting the stumps");
   /* ---- the wicket ---- */
   const stumpMat = track(new THREE.MeshStandardMaterial({ color: "#f3efe4", roughness: 0.42 }));
   // The LED sections: the top of each stump and both bails. They light red when
@@ -1500,8 +1541,8 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
     sparkMat.size = 0.055 * (0.55 + 0.45 * intensity);
   }
 
-  // Compile every program the film will need now, while the visitor is still
-  // on the gate. Drawn for the first time mid-film, the ball, its glow and
+  await step(0.64, "Switching on the lights");
+  // Compile every program the film will need now, behind the loading screen. Drawn for the first time mid-film, the ball, its glow and
   // trail, the glint and the clay puff would each stall the frame they
   // appear on while the GPU built their shaders, and on a cold shader cache
   // that is hundreds of milliseconds, right on the press of Enter.
@@ -1510,11 +1551,22 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
     if (strikeSparks) parts.push(strikeSparks.group);
     const hidden = parts.filter((o) => !o.visible);
     for (const o of hidden) o.visible = true;
-    renderer.compile(scene, camera);
-    // compile() also assumes drawing to the screen, which builds different
-    // programs from the ones the composer's render target needs. So draw the
-    // film's pieces once, for real, into a small offscreen target, in front
-    // of a camera aimed at them and inside the key light's shadow.
+    // The composer draws into a render target, which needs different programs
+    // from drawing to the screen, so compile against one of the same kind.
+    // Compiled asynchronously: the driver works while the page stays free.
+    // Then draw the film's pieces once, for real, in front of a camera aimed
+    // at them and inside the key light's shadow.
+    {
+      const target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
+      renderer.setRenderTarget(target);
+      try {
+        await renderer.compileAsync(scene, camera);
+      } finally {
+        renderer.setRenderTarget(null);
+        target.dispose();
+      }
+      await step(0.76, "Taking the field");
+    }
     {
       const moved = [ball, ballGlow, star, streak].map((o) => [o, o.position.clone()] as const);
       for (const [o] of moved) o.position.set(0, 0.4, 0);
@@ -1532,6 +1584,7 @@ export function createIntroStage(host: HTMLElement, { tier, onReady, opening = "
     for (const o of hidden) o.visible = false;
   }
 
+  await step(0.84, "Checking the broadcast");
   /* ---- post ---- */
   // The composer's own half-float target, deliberately without MSAA samples:
   // a multisampled half-float target resolves to solid black on Intel GPUs

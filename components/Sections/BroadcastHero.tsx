@@ -93,7 +93,7 @@ export default function BroadcastHero() {
     the strike opening) the phase never holds and nothing here changes.
   */
   const phase = useHandoffPhase();
-  const holding = phase === "awaiting" || phase === "falling";
+  const holding = phase === "gate" || phase === "awaiting" || phase === "falling";
   const columnRef = useRef<HTMLDivElement>(null);
   const wordRef = useRef<HTMLHeadingElement>(null);
   const taglineRef = useRef<HTMLDivElement>(null);
@@ -224,13 +224,19 @@ export default function BroadcastHero() {
           reclaim and almost none below it, which is why the correction is
           asymmetric rather than a smaller symmetric value.
         */}
-        <Suspense fallback={<TrophyFallback />}>
-          <AuctoniqTrophy
-            className="trophy-stage--hero auctiq-no-lift"
-            fallback={<TrophyFallback />}
-            receivesBall
-          />
-        </Suspense>
+        {/* Not before Enter is pressed: the trophy is a WebGL scene, and behind
+            the Enter screen nobody can see it. The loading screen mounts it. */}
+        {phase === "gate" ? (
+          <TrophyFallback />
+        ) : (
+          <Suspense fallback={<TrophyFallback />}>
+            <AuctoniqTrophy
+              className="trophy-stage--hero auctiq-no-lift"
+              fallback={<TrophyFallback />}
+              receivesBall
+            />
+          </Suspense>
+        )}
 
         {/*
           The tagline, answering the wordmark.

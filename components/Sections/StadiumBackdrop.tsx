@@ -52,7 +52,7 @@ import { Suspense, lazy, useEffect, useRef } from "react";
 
 import { useReducedMotion } from "framer-motion";
 
-import { useQuality } from "../3D/rig/quality";
+import { getQuality } from "../3D/rig/quality";
 import { BEATS, beat, journey } from "../../hooks/useJourney";
 
 // three.js is ~800KB. Behind a lazy boundary so the landing's first paint
@@ -126,7 +126,6 @@ export default function StadiumBackdrop({
   live3d = false,
 }: StadiumBackdropProps) {
   const console_ = variant === "console";
-  const quality = useQuality();
   const reduced = useReducedMotion() ?? false;
   const photo = useRef<HTMLImageElement>(null);
   const photoScrim = useRef<HTMLDivElement>(null);
@@ -134,7 +133,9 @@ export default function StadiumBackdrop({
 
   // The 3D arena replaces the photograph only on the hero, only where the
   // device can afford a canvas, and only when the page asks for it.
-  const arena = live3d && !console_ && quality.canvas && !reduced;
+  // Asked last: reading the quality tier opens a WebGL context to name the GPU,
+  // which a page that only wants the photograph should not pay for.
+  const arena = live3d && !console_ && !reduced && getQuality().canvas;
 
   /*
     The handoff. The photograph holds the opening frame and dissolves as the
@@ -166,7 +167,7 @@ export default function StadiumBackdrop({
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden>
       {arena && (
         <Suspense fallback={null}>
-          <StadiumScene quality={quality} animate />
+          <StadiumScene quality={getQuality()} animate />
         </Suspense>
       )}
 

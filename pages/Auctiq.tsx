@@ -35,6 +35,7 @@ import PlayerSelect from "../components/UI/PlayerSelect";
 // Trending Players come from the backend now, rebuilt after every ingestion
 // (console/trendingApi.ts); the original six remain the offline fallback.
 import { useTrending } from "../console/trendingApi";
+import { ballHandoff } from "../components/Intro/ballHandoff";
 // The landing's refined finish, scoped to `.proto` on the wrapper below.
 import "../components/Prototype/protoLanding.css";
 
@@ -123,13 +124,19 @@ export default function Auctiq({ opening = "delivery", alwaysPlay = false }: Auc
     draws nothing per frame, which is why it can sit behind a scrolling page
     where the old live arena made scrolling lag.
 
-    The landing mounts at once, invisible and inert under the black gate, so
-    its start-up work (the hero trophy's WebGL context, the showcase) is done
-    while the visitor is still reading the button. Mounting it at the handoff
-    instead stalled the crane for half a second on a laptop GPU. The handoff
-    is then only a fade.
+    The landing mounts at once, invisible and inert under the black gate, but
+    everything 3D waits for Enter: the stadium and the hero trophy are built
+    behind the loading screen, and the film starts once both are ready. Built
+    behind the gate they held the page up before anyone had asked for them;
+    built at the handoff they stalled the crane. The handoff is only a fade.
   */
-  const [seen] = useState(() => !alwaysPlay && introAlreadySeen());
+  const [seen] = useState(() => {
+    const already = !alwaysPlay && introAlreadySeen();
+    // Before the hero's first render, so its trophy never starts loading
+    // behind the Enter screen (see ballHandoff).
+    if (!already) ballHandoff.setPhase("gate");
+    return already;
+  });
   const [landed, setLanded] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   // `inert` until the handoff: hidden content must not take focus or clicks.

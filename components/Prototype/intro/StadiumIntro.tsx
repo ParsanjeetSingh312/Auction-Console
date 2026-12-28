@@ -11,7 +11,11 @@
  * tweens the DOM, so the strike, the flash, the letterbox and the wordmark are
  * all timed against one clock and can never drift apart.
  *
- * The beats, in seconds after "Enter the auction" is pressed:
+ * Nothing 3D loads or builds until "Enter the auction" is pressed. The press
+ * brings up the loading screen (OpeningLoader), the stadium is built behind it
+ * step by step, then the hero trophy, and the film starts once both are ready.
+ *
+ * The beats, in seconds after the loading screen clears:
  *
  *   0.00  lights come up from black, the camera creeps in low behind the wicket
  *   0.55  the ball is released; 0.7s later it is in the stumps
@@ -24,8 +28,11 @@
  * Three ways to show it:
  *
  * - **The full opening** (default): gate, film, mark.
- * - **`instant`**: no gate and no film — the settled stadium straight away.
- *   For a visitor who has already seen the opening this session.
+ * - **`instant`**: no gate, no loading screen and no film, for a visitor who
+ *   has already seen the opening this session. The landing shows at once.
+ *   Coming back from another page, the stadium behind it is a still kept from
+ *   the last time; after a refresh there is none, so the landing sits on its
+ *   photograph while the stadium is built, then the stadium fades in over it.
  * - **`backdrop`**: the mark and every control fade away and the stadium
  *   freezes into a still, so the landing can sit on top of it. A frozen stage
  *   draws nothing per frame, which is what keeps a scrolling page smooth over
@@ -38,15 +45,62 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import gsap from "gsap";
 
 import { AuctiqMark } from "../../Global/AuctiqLogo";
-import { useQuality } from "../../3D/rig/quality";
+import { getQuality } from "../../3D/rig/quality";
 import IntroGate from "../../Intro/IntroGate";
+import OpeningLoader from "../../Intro/OpeningLoader";
 import { ballHandoff } from "../../Intro/ballHandoff";
-import { buildDeliveryFilm, settleDelivery } from "./deliveryFilm";
-import { createIntroStage, type IntroStage, type IntroState } from "./introScene";
+import type { IntroStage, IntroState } from "./introScene";
 import "../../Intro/stadiumIntro.css";
 import "./protoIntro.css";
 
 const AuctoniqTrophy = lazy(() => import("../../3D/AuctoniqTrophy"));
+
+/** three.js, the scene and the film: fetched on the press, never with the page. */
+const loadStage = () => Promise.all([import("./introScene"), import("./deliveryFilm")]);
+
+/** Long enough for the loading screen to read as one, never a flash. */
+const LOADER_MIN_MS = 1400;
+/** How long to wait for the hero trophy's first frame before going without. */
+const TROPHY_WAIT_MS = 5000;
+
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Resolves once the browser has painted, or soon after in a hidden tab. */
+const painted = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0));
+    setTimeout(resolve, 120);
+  });
+
+/** gate: the Enter screen. loading: building. leaving: the loader fades over
+ * the film's first frames. playing: the film, then the landing. */
+type View = "gate" | "loading" | "leaving" | "playing";
+
+/** The frozen stadium, kept so coming back to the landing rebuilds nothing. */
+let still: { url: string; width: number; height: number } | null = null;
+
+/** Freeze the stage and keep its last frame. */
+function freezeAndKeep(stage: IntroStage, host: HTMLElement) {
+  stage.setLive(false);
+  const { clientWidth: width, clientHeight: height } = host;
+  // Straight after the draw above: a WebGL canvas is only readable until the
+  // browser next composites it.
+  host.querySelector("canvas")?.toBlob(
+    (blob) => {
+      if (!blob) return;
+      if (still) URL.revokeObjectURL(still.url);
+      still = { url: URL.createObjectURL(blob), width, height };
+    },
+    "image/webp",
+    0.92,
+  );
+}
+
+/** The still, if it suits this window: not stretched up, not another shape. */
+function usableStill(): string | null {
+  if (!still) return null;
+  const shape = window.innerWidth / window.innerHeight / (still.width / still.height);
+  return window.innerWidth <= still.width * 1.25 && shape > 0.85 && shape < 1.18 ? still.url : null;
+}
 
 const WORD = "AUCTONIQ".split("");
 const PRESENT = "Presenting to you".split("");
@@ -114,14 +168,13 @@ export default function StadiumIntro({
   opening = "strike",
 }: StadiumIntroProps) {
   const delivery = opening === "delivery";
-  const quality = useQuality();
   const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const gateRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<IntroStage | null>(null);
   const tlRef = useRef<gsap.core.Timeline | null>(null);
-  /** Starts the opening; set by the effect once the scene exists. */
-  const enterRef = useRef<(() => void) | null>(null);
+  /** Builds the stage behind the loading screen, then starts the opening. */
+  const beginRef = useRef<(() => void) | null>(null);
   const completeRef = useRef(onComplete);
   completeRef.current = onComplete;
   /** The visitor skipped: the ball goes straight into the cradle. */
@@ -129,45 +182,61 @@ export default function StadiumIntro({
 
   const [failed, setFailed] = useState(false);
   const [done, setDone] = useState(false);
-  /** The scene is built and ready to play. */
-  const [armed, setArmed] = useState(false);
-  /** The visitor has pressed Enter and the black gate has gone. */
-  const [entered, setEntered] = useState(instant);
+  const [view, setView] = useState<View>(instant ? "playing" : "gate");
+  const [kept] = useState(() => (instant ? usableStill() : null));
+  /** False while a returning visitor's stadium is being built out of sight. */
+  const [shown, setShown] = useState(!instant || kept !== null);
+  const [load, setLoad] = useState({ at: 0, label: "Opening the gates" });
+  /** The film is running (or over): the loading screen has cleared. */
+  const entered = view === "leaving" || view === "playing";
 
   const reduced =
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // The delivery opening owes the landing a ball: hold the hero's wordmark
-  // and the trophy's ball back until it arrives. Laid out before the page
-  // paints, so neither is ever seen and then taken away.
+  // While the gate is up the hero does not mount its trophy. The build below
+  // releases it, holding the wordmark and the trophy's ball back if this
+  // opening owes the landing a ball.
   useLayoutEffect(() => {
-    // Reduced motion gets the settled landing straight away: nothing held.
-    if (!delivery || instant || reduced) return;
-    ballHandoff.setPhase("awaiting");
+    if (instant) return;
+    ballHandoff.setPhase("gate");
     return () => ballHandoff.setPhase("idle");
-  }, [delivery, instant, reduced]);
+  }, [instant]);
 
-  // Build the scene, then the timeline against it.
+  // The first sign of a visitor starts the download, so there is less left to
+  // fetch by the time they press Enter. Download only: nothing is built.
+  useEffect(() => {
+    if (instant) return;
+    const events = ["pointermove", "touchstart", "keydown"] as const;
+    const stop = () => events.forEach((e) => window.removeEventListener(e, fetchAhead));
+    const fetchAhead = () => {
+      stop();
+      // A failure here is not the visitor's problem yet; the press tries again.
+      loadStage().catch(() => {});
+      import("../../3D/AuctoniqTrophy").catch(() => {});
+    };
+    events.forEach((e) => window.addEventListener(e, fetchAhead, { passive: true }));
+    return stop;
+  }, [instant]);
+
+  // Build the scene, then the timeline against it, then play.
   useLayoutEffect(() => {
     const el = host.current;
     const scope = root.current;
     if (!el || !scope) return;
 
     let stage: IntroStage | null = null;
+    let kit: Awaited<ReturnType<typeof loadStage>> | null = null;
     let cancelled = false;
-    let readyResolve: () => void = () => {};
-    const ready = new Promise<void>((r) => (readyResolve = r));
+    let begun = false;
+    /** Runs the opening; set by `prepare` once there is a scene to run. */
+    let start: () => void = () => {};
 
-    try {
-      stage = createIntroStage(el, { tier: quality.tier, onReady: () => readyResolve(), opening });
-      stageRef.current = stage;
-    } catch (error) {
-      console.warn("[StadiumIntro] WebGL unavailable, showing the mark alone.", error);
-      setFailed(true);
-      readyResolve();
-    }
-
+    // Under the gate and the loading screen the mark must not show through.
     const ctx = gsap.context(() => {
+      gsap.set(".intro-letter, .intro-trophy, .intro-tagline, .intro-actions", { autoAlpha: 0 });
+    }, scope);
+
+    const prepare = () => {
       const q = gsap.utils.selector(scope);
       const letters = q(".intro-letter");
       const word = q(".intro-word");
@@ -184,7 +253,7 @@ export default function StadiumIntro({
       const settle = () => {
         if (!stage) return;
         if (delivery) {
-          settleDelivery(stage);
+          kit?.[1].settleDelivery(stage);
           return;
         }
         Object.assign(stage.state.cam, WIDE.cam);
@@ -200,27 +269,21 @@ export default function StadiumIntro({
         gsap.set(bars, { scaleY: 0 });
         gsap.set([...fade, ...flash, ...skip, ...mark], { autoAlpha: 0 });
         gsap.set(scrim, { autoAlpha: 1 });
-        ready.then(() => {
-          if (cancelled) return;
-          setDone(true);
-          completeRef.current?.();
-        });
         return;
       }
 
       // Reduced motion, or no WebGL: Enter reveals the settled frame.
-      if (reduced || !stage) {
+      if (reduced || !stage || !kit) {
         settle();
         gsap.set(bars, { scaleY: 0 });
         gsap.set([...fade, ...flash, ...skip], { autoAlpha: 0 });
         gsap.set(scrim, { autoAlpha: 1 });
         if (!reduced || !withMark) gsap.set(mark, { autoAlpha: 0, y: 24 });
-        enterRef.current = () => {
+        start = () => {
           if (!reduced && withMark) gsap.to(mark, { autoAlpha: 1, y: 0, duration: 0.9, ease: "expo.out", stagger: 0.06 });
           setDone(true);
           completeRef.current?.();
         };
-        setArmed(true);
         return;
       }
 
@@ -235,12 +298,15 @@ export default function StadiumIntro({
         },
       });
       tlRef.current = tl;
-      enterRef.current = () => tl.play(0);
+      start = () => {
+        st.setLive(true);
+        tl.play(0);
+      };
       // A handle for scrubbing beats from the console while tuning.
       if (import.meta.env.DEV) (window as unknown as { __intro?: unknown }).__intro = { tl, stage: st };
 
       if (delivery) {
-        const film = buildDeliveryFilm(tl, st, {
+        const film = kit[1].buildDeliveryFilm(tl, st, {
           fade,
           flash,
           bars,
@@ -253,10 +319,6 @@ export default function StadiumIntro({
         gsap.set(scrim, { autoAlpha: 0 });
         // A call rather than the timeline's end, so a skip still fires it.
         tl.call(() => completeRef.current?.(), undefined, film.handoff);
-        const fonts = document.fonts?.ready ?? Promise.resolve();
-        Promise.all([ready, Promise.race([fonts, new Promise((r) => setTimeout(r, 1200))])]).then(() => {
-          if (!cancelled) setArmed(true);
-        });
         return;
       }
 
@@ -318,11 +380,6 @@ export default function StadiumIntro({
         // a seek still fires it.
         gsap.set(mark, { autoAlpha: 0 });
         tl.call(() => completeRef.current?.(), undefined, 4.05);
-        // Arm the gate as below.
-        const fonts = document.fonts?.ready ?? Promise.resolve();
-        Promise.all([ready, Promise.race([fonts, new Promise((r) => setTimeout(r, 1200))])]).then(() => {
-          if (!cancelled) setArmed(true);
-        });
         return;
       }
 
@@ -348,31 +405,123 @@ export default function StadiumIntro({
         .fromTo(actions, { y: 16, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.8 }, 5.45)
         .to(skip, { autoAlpha: 0, duration: 0.3 }, 5.45);
 
-      // Arm the gate once the first frame is on screen and the display face
-      // has loaded, so the wordmark never swaps fonts mid-flight. Capped, so a
-      // slow font never holds the opening hostage.
-      const fonts = document.fonts?.ready ?? Promise.resolve();
-      Promise.all([ready, Promise.race([fonts, new Promise((r) => setTimeout(r, 1200))])]).then(() => {
-        if (!cancelled) setArmed(true);
+    };
+
+    const abandoned = new Error("The opening was left while it was loading");
+    /** Name the next step on the loading screen and let it paint first. */
+    const step = async (at: number, label: string) => {
+      if (cancelled) throw abandoned;
+      if (!instant) setLoad({ at, label });
+      await painted();
+      if (cancelled) throw abandoned;
+    };
+
+    const build = async () => {
+      const t0 = performance.now();
+      const fetching = loadStage();
+      // Handled below; without this a failure during the gate's fade would be
+      // reported as unhandled before anyone awaits it.
+      fetching.catch(() => {});
+      await step(0.03, "Opening the gates");
+      // The gate dissolves into the loading screen before anything heavy runs.
+      await pause(420);
+      await raise();
+      ctx.add(prepare);
+      // A still until the film starts, so it does not compete with the trophy.
+      stage?.setLive(false);
+
+      // Let the hero's trophy in, and wait for its first frame.
+      await step(0.86, "Polishing the trophy");
+      ballHandoff.setPhase(delivery && !reduced ? "awaiting" : "idle");
+      if (stage && !withMark) {
+        const until = performance.now() + TROPHY_WAIT_MS;
+        while (!ballHandoff.socket()?.locate() && performance.now() < until) await step(0.86, "Polishing the trophy");
+      }
+
+      // The display face, so the wordmark never swaps fonts mid-flight.
+      // Capped, so a slow font never holds the opening hostage.
+      await step(0.95, "Taking your seat");
+      await Promise.race([document.fonts?.ready ?? Promise.resolve(), pause(1200)]);
+
+      await step(1, "Ready");
+      // Time for the bar to be seen full.
+      await pause(Math.max(420, LOADER_MIN_MS - (performance.now() - t0)));
+      if (cancelled) throw abandoned;
+      setView("leaving");
+      start();
+      await pause(500);
+      if (!cancelled) setView("playing");
+    };
+
+    /** Fetch and build the stadium. Without one the landing stands alone. */
+    const raise = async () => {
+      try {
+        kit = await loadStage();
+        const made = await kit[0].createIntroStage(el, {
+          tier: getQuality().tier,
+          opening,
+          onStep: (at, label) => step(0.1 + at * 0.7, label),
+        });
+        if (cancelled) {
+          made.dispose();
+          throw abandoned;
+        }
+        stage = made;
+        stageRef.current = made;
+      } catch (error) {
+        if (cancelled) throw abandoned;
+        console.warn("[StadiumIntro] No 3D stadium, showing the landing alone.", error);
+        setFailed(true);
+      }
+    };
+
+    /** A returning visitor: the landing is already up, the stadium follows. */
+    const rebuild = async () => {
+      // Let the landing's own entrance finish first.
+      await pause(700);
+      await step(0, "");
+      await raise();
+      if (!stage) return;
+      ctx.add(prepare);
+      await step(1, "");
+      freezeAndKeep(stage, el);
+      setShown(true);
+    };
+
+    const begin = () => {
+      if (begun) return;
+      begun = true;
+      (instant ? rebuild() : build()).catch((error) => {
+        if (error !== abandoned) console.error("[StadiumIntro]", error);
       });
-    }, scope);
+    };
+    beginRef.current = begin;
+    // A returning visitor has no gate to press and nothing to wait for.
+    if (instant) {
+      ctx.add(prepare);
+      setDone(true);
+      completeRef.current?.();
+      if (!kept) begin();
+    }
 
     return () => {
       cancelled = true;
       ctx.revert();
       tlRef.current = null;
-      enterRef.current = null;
+      beginRef.current = null;
       stage?.dispose();
       stageRef.current = null;
     };
-  }, [quality.tier, reduced, instant, withMark, delivery, opening]);
+  }, [reduced, instant, kept, withMark, delivery, opening]);
 
   // Handing over to the landing: the mark and controls go, the stadium stills.
   useEffect(() => {
     if (!backdrop || !root.current) return;
     const q = gsap.utils.selector(root.current);
     const timers: gsap.core.Tween[] = [];
-    const freeze = () => stageRef.current?.setLive(false);
+    const freeze = () => {
+      if (stageRef.current && host.current) freezeAndKeep(stageRef.current, host.current);
+    };
 
     // The delivery opening's last beat: its ball, gone at the top of its
     // climb, comes back down out of the sky onto the top of the trophy.
@@ -424,13 +573,12 @@ export default function StadiumIntro({
   }, [backdrop, delivery, instant, reduced]);
 
   const enter = useCallback(() => {
-    if (!armed || entered) return;
-    setEntered(true);
-    // The opening starts on the press; the gate dissolves into its first,
-    // still-black frame, so there is no seam between the two.
-    enterRef.current?.();
-    gsap.to(gateRef.current, { autoAlpha: 0, duration: 0.45, ease: "power2.inOut" });
-  }, [armed, entered]);
+    if (view !== "gate") return;
+    // The gate dissolves into the loading screen, which is the same black.
+    setView("loading");
+    beginRef.current?.();
+    gsap.to(gateRef.current, { autoAlpha: 0, duration: 0.35, ease: "power2.inOut" });
+  }, [view]);
 
   const finish = useCallback(() => {
     const tl = tlRef.current;
@@ -468,8 +616,11 @@ export default function StadiumIntro({
       aria-label={backdrop ? undefined : "AUCTONIQ opening"}
       aria-hidden={backdrop || undefined}
       className={`stadium-intro proto-film relative h-[100svh] w-full overflow-hidden bg-[#02040b] ${className}`}
+      style={instant ? { opacity: shown ? 1 : 0, transition: "opacity 0.9s ease" } : undefined}
     >
-      <div ref={host} className="absolute inset-0" aria-hidden />
+      <div ref={host} className="absolute inset-0" aria-hidden>
+        {kept && <img src={kept} alt="" draggable={false} className="h-full w-full object-cover" />}
+      </div>
 
       {/* Pulls the ground down behind the mark so the wordmark always reads. */}
       <div className="intro-scrim pointer-events-none absolute inset-0 opacity-0" aria-hidden />
@@ -536,6 +687,12 @@ export default function StadiumIntro({
         </button>
       )}
 
+      {(view === "loading" || view === "leaving") && (
+        <div className="absolute inset-0 z-[15]">
+          <OpeningLoader progress={load.at} label={load.label} leaving={view === "leaving"} reduced={reduced} />
+        </div>
+      )}
+
       {/*
         The gate: a black introduction card and one button. The opening plays
         on the press, never on page load, so nobody is ambushed by it and the
@@ -543,7 +700,7 @@ export default function StadiumIntro({
       */}
       {!instant && (
         <div ref={gateRef} className="intro-gate absolute inset-0 z-20">
-          <IntroGate armed={armed} onEnter={enter} />
+          <IntroGate armed onEnter={enter} />
         </div>
       )}
     </section>
