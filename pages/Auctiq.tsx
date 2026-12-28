@@ -14,7 +14,7 @@
  * everywhere, would mean editing thirty-odd existing components to describe a
  * theme none of them will ever be shown in.
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
@@ -41,6 +41,9 @@ import "../components/Prototype/protoLanding.css";
 
 /** Set once the opening has played, so it greets a visitor once per session. */
 const INTRO_SEEN = "auctoniq:intro-seen";
+
+/** The Enter screen's entrance, give or take: the landing mounts after it. */
+const ENTRANCE_MS = 2600;
 
 /** `?intro=1` always plays the opening; otherwise once per browser session. */
 function introAlreadySeen(): boolean {
@@ -124,7 +127,7 @@ export default function Auctiq({ opening = "delivery", alwaysPlay = false }: Auc
     draws nothing per frame, which is why it can sit behind a scrolling page
     where the old live arena made scrolling lag.
 
-    The landing mounts at once, invisible and inert under the black gate, but
+    The landing mounts behind the black gate, invisible and inert, but
     everything 3D waits for Enter: the stadium and the hero trophy are built
     behind the loading screen, and the film starts once both are ready. Built
     behind the gate they held the page up before anyone had asked for them;
@@ -160,6 +163,24 @@ export default function Auctiq({ opening = "delivery", alwaysPlay = false }: Auc
     lift();
     return ballHandoff.subscribe(lift);
   }, []);
+  /*
+    The landing's sections mount once the Enter screen's entrance has played, a
+    slice at a time, or at once if Enter is pressed first. Mounted with the gate
+    they held up its first frames, which on a phone is most of what it does.
+    A returning visitor has no gate, and gets them straight away.
+  */
+  const [mounted, setMounted] = useState(seen);
+  useEffect(() => {
+    if (mounted) return;
+    const timer = window.setTimeout(() => startTransition(() => setMounted(true)), ENTRANCE_MS);
+    const unsubscribe = ballHandoff.subscribe(() => {
+      if (ballHandoff.phase() !== "gate") setMounted(true);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [mounted]);
   const handOff = useCallback(() => {
     try {
       if (!alwaysPlay) window.sessionStorage.setItem(INTRO_SEEN, "1");
@@ -248,7 +269,7 @@ export default function Auctiq({ opening = "delivery", alwaysPlay = false }: Auc
           page, one in the bar and one floating in the opposite corner. */}
           {/* The red-ball pointer is mounted once for the whole app in App.tsx. */}
 
-          <LandingSections />
+          {mounted && <LandingSections />}
 
       </div>
     </div>

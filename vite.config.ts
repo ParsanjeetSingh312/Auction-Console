@@ -1,10 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-import { brotliCopies, preloadLanding } from './build/deliver.js';
+import { bootAfterFirstFrame, brotliCopies, firstFrameFont } from './build/deliver.js';
 
 export default defineConfig({
-  plugins: [react(), preloadLanding(), brotliCopies()],
+  plugins: [react(), firstFrameFont(), bootAfterFirstFrame(), brotliCopies()],
   build: {
     // Never inline a font: every small script subset would be copied into the
     // style sheet that holds up the first paint, whether or not it is used.

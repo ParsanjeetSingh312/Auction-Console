@@ -46,58 +46,103 @@ export function brotliCopies() {
   };
 }
 
+/** Embed the first frame's typeface in the page (see index.html). */
+export function firstFrameFont() {
+  const slot = "%FIRST_FRAME_FONT%";
+  return {
+    name: "auctoniq:first-frame-font",
+    transformIndexHtml: {
+      order: "pre",
+      async handler(html) {
+        if (!html.includes(slot)) throw new Error("firstFrameFont: index.html has no place for it");
+        const font = await readFile(new URL("../fonts/chakra-petch-400-latin.woff2", import.meta.url));
+        return html.replace(slot, `data:font/woff2;base64,${font.toString("base64")}`);
+      },
+    },
+  };
+}
+
 /** The two faces the Enter screen is set in. */
 const GATE_FONTS = [/russo-one-400-latin-(?!ext-)/, /chakra-petch-400-latin-(?!ext-)/];
 
+/** Everything a chunk imports directly, and their style sheets. */
+function filesOf(bundle, chunk) {
+  const scripts = new Set();
+  const sheets = new Set();
+  const walk = (name) => {
+    const next = bundle[name];
+    if (!next || next.type !== "chunk" || next.isEntry || scripts.has(name)) return;
+    scripts.add(name);
+    next.viteMetadata?.importedCss.forEach((css) => sheets.add(css));
+    next.imports.forEach(walk);
+  };
+  walk(chunk.fileName);
+  return { scripts: [...scripts], sheets: [...sheets] };
+}
+
 /**
- * On `/` only, ask for the landing's own files while the main script is still
- * downloading. Routes are lazy, so without this the browser learns what the
- * landing needs only after the main script has arrived and run: one more trip
- * to the server before anything can be painted.
+ * Runs in the page (as text, so it stays plain and self-contained), after the
+ * first frame it draws itself on a phone (index.html). As ordinary tags in the
+ * head, the style sheet would hold that frame up until it had arrived.
  *
- * Only what the landing imports directly. Its dynamic imports (the stadium,
- * the trophy, three.js) wait for a visitor, as before.
+ * The main script runs only once the style sheet is in, so the app is never
+ * seen without its styles. `/` also gets the landing's own files up front:
+ * routes are lazy, and they would otherwise be discovered a round trip late.
  */
-export function preloadLanding() {
+function boot(main, sheets, landing) {
+  const add = (tag, props) => document.head.appendChild(Object.assign(document.createElement(tag), props));
+  let waiting = sheets.length;
+  const run = () => {
+    if (--waiting === 0) add("script", { type: "module", crossOrigin: "", src: main });
+  };
+  sheets.forEach((href) => add("link", { rel: "stylesheet", crossOrigin: "", href, onload: run, onerror: run }));
+  add("link", { rel: "modulepreload", crossOrigin: "", href: main });
+  if (location.pathname === "/") {
+    landing.forEach(([rel, as, href]) => add("link", as ? { rel, as, crossOrigin: "", href } : { rel, crossOrigin: "", href }));
+  }
+}
+
+/**
+ * Replace the main script and style sheet tags with `boot`, above. The landing's
+ * list is only what it imports directly: its dynamic imports (the stadium, the
+ * trophy, three.js) wait for a visitor, as before.
+ */
+export function bootAfterFirstFrame() {
+  const slot = "<!--app-->";
   return {
-    name: "auctoniq:preload-landing",
+    name: "auctoniq:boot-after-first-frame",
     apply: "build",
     transformIndexHtml: {
       order: "post",
       handler(html, { bundle }) {
         if (!bundle) return html;
         const files = Object.values(bundle);
-        const landing = files.find(
+        const page = files.find(
           (f) => f.type === "chunk" && f.facadeModuleId?.replace(/\\/g, "/").endsWith("/pages/Auctiq.tsx"),
         );
-        if (!landing) throw new Error("preloadLanding: the landing's chunk was not found");
-
-        const scripts = new Set();
-        const sheets = new Set();
-        const walk = (name) => {
-          const chunk = bundle[name];
-          if (!chunk || chunk.type !== "chunk" || chunk.isEntry || scripts.has(name)) return;
-          scripts.add(name);
-          chunk.viteMetadata?.importedCss.forEach((css) => sheets.add(css));
-          chunk.imports.forEach(walk);
-        };
-        walk(landing.fileName);
         const fonts = files
           .map((f) => f.fileName)
           .filter((name) => GATE_FONTS.some((face) => face.test(name)));
-        if (fonts.length !== GATE_FONTS.length) throw new Error("preloadLanding: a gate font was not found");
 
-        const list = [
-          ...fonts.map((f) => ["preload", f, "font"]),
-          ...[...sheets].map((f) => ["preload", f, "style"]),
-          ...[...scripts].map((f) => ["modulepreload", f, ""]),
+        let main = "";
+        const sheets = [];
+        const rest = html
+          .replace(/\n\s*<script type="module"[^>]* src="([^"]+)"><\/script>/, (_, src) => ((main = src), ""))
+          .replace(/\n\s*<link rel="stylesheet"[^>]* href="([^"]+)">/g, (_, href) => (sheets.push(href), ""));
+
+        // A build that would ship a page without its app, or a slower one, fails.
+        if (!page) throw new Error("bootAfterFirstFrame: the landing's chunk was not found");
+        if (fonts.length !== GATE_FONTS.length) throw new Error("bootAfterFirstFrame: a gate font was not found");
+        if (!main || !sheets.length || !rest.includes(slot)) throw new Error("bootAfterFirstFrame: index.html is not as expected");
+
+        const own = filesOf(bundle, page);
+        const landing = [
+          ...fonts.map((f) => ["preload", "font", `/${f}`]),
+          ...own.sheets.map((f) => ["preload", "style", `/${f}`]),
+          ...own.scripts.map((f) => ["modulepreload", "", `/${f}`]),
         ];
-        const script =
-          `<script>if(location.pathname==="/")${JSON.stringify(list)}.forEach(function(p){` +
-          `var l=document.createElement("link");l.rel=p[0];l.crossOrigin="";if(p[2])l.as=p[2];` +
-          `l.href="/"+p[1];document.head.appendChild(l)})</script>`;
-        // After the title and description, before the main script and style sheet.
-        return html.replace(/(\n\s*)(<script type="module")/, (_, gap, tag) => `${gap}${script}${gap}${tag}`);
+        const args = [main, sheets, landing].map((value) => JSON.stringify(value)).join(",");
+        return rest.replace(slot, () => `<script>(${boot.toString()})(${args})</script>`);
       },
     },
   };

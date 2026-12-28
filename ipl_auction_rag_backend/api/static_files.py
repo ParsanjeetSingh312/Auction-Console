@@ -19,6 +19,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 
+# Python's slim images do not know this one and would call fonts plain bytes.
+mimetypes.add_type("font/woff2", ".woff2")
+
 YEAR = "public, max-age=31536000, immutable"
 
 

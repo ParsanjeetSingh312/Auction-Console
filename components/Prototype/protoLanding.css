@@ -111,9 +111,11 @@
 
 /* Grain over everything, the same stock as the film. A static SVG noise
  * tile, stepped about so it never sits still. */
+/* Just larger than the screen: the jitter below moves it by at most 12% of the
+ * screen either way, and every pixel beyond that is noise drawn for nobody. */
 .proto .proto-grain {
   position: fixed;
-  inset: -50%;
+  inset: -14%;
   z-index: 300;
   pointer-events: none;
   opacity: 0.05;
@@ -122,11 +124,11 @@
 }
 @keyframes proto-grain {
   0% { transform: translate(0, 0); }
-  17% { transform: translate(-4%, 3%); }
-  33% { transform: translate(3%, -5%); }
-  50% { transform: translate(-6%, -2%); }
-  67% { transform: translate(5%, 4%); }
-  83% { transform: translate(-2%, 6%); }
+  17% { transform: translate(-6.25%, 4.7%); }
+  33% { transform: translate(4.7%, -7.8%); }
+  50% { transform: translate(-9.4%, -3.1%); }
+  67% { transform: translate(7.8%, 6.25%); }
+  83% { transform: translate(-3.1%, 9.4%); }
   100% { transform: translate(0, 0); }
 }
 

@@ -17,6 +17,7 @@ def assets(tmp_path):
     (tmp_path / "app-abc.js").write_text("plain script")
     (tmp_path / "app-abc.js.br").write_bytes(b"packed script")
     (tmp_path / "photo-abc.jpg").write_bytes(b"photo")
+    (tmp_path / "face-abc.woff2").write_bytes(b"font")
     app = FastAPI()
     app.mount("/assets", AssetFiles(directory=tmp_path))
     return TestClient(app)
@@ -52,6 +53,7 @@ def test_assets_are_cached_for_a_year_and_missing_ones_are_not(assets):
         assert r.status_code == 200 and r.headers["cache-control"] == YEAR
     r, body = raw(assets, "/assets/photo-abc.jpg", "br")
     assert body == b"photo" and r.headers["content-type"] == "image/jpeg"
+    assert raw(assets, "/assets/face-abc.woff2", "br")[0].headers["content-type"] == "font/woff2"
     missing = assets.get("/assets/gone-abc.js")
     assert missing.status_code == 404 and "cache-control" not in missing.headers
 
