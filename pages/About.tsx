@@ -38,6 +38,7 @@ import AuctiqNav, {
   PROBLEMS_SOLVED,
 } from "../components/Global/AuctiqNav";
 import "./about.css";
+import cricketAbout from "../images/cricket-about-white.jpg";
 
 /** The prototype's icon for each step and each problem, in list order. */
 const STEP_ICONS: LucideIcon[] = [Users, Timer, Wallet];
@@ -56,7 +57,7 @@ export default function About() {
         <section className="about-hero" aria-labelledby="about-title">
           <img
             className="hero-image"
-            src="/cricket-about-white.jpg"
+            src={cricketAbout}
             alt="A white cricket ball and bat on a floodlit cricket ground"
             width={1264}
             height={848}

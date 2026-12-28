@@ -425,6 +425,8 @@ export default function StadiumIntro({
       await step(0.03, "Opening the gates");
       // The gate dissolves into the loading screen before anything heavy runs.
       await pause(420);
+      if (cancelled) throw abandoned;
+      ballHandoff.setPhase("building");
       await raise();
       ctx.add(prepare);
       // A still until the film starts, so it does not compete with the trophy.

@@ -32,7 +32,7 @@
  * auction engine, GSAP, and eleven view components; the landing is the first
  * paint every user gets and has no business waiting on that bundle.
  */
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   BrowserRouter,
   Link,
@@ -42,17 +42,27 @@ import {
   useLocation,
 } from "react-router-dom";
 
-import Home from "./pages/Home";
 import ErrorBoundary from "./components/Global/ErrorBoundary";
-import ScoutDrawer from "./components/Scout/ScoutDrawer";
 import ScoutLauncher from "./components/Scout/ScoutLauncher";
 import CricketCursor from "./components/UI/CricketCursor";
-import NotificationToasts from "./components/Global/NotificationToasts";
-import SendPassesDialog from "./components/Ecosystem/SendPassesDialog";
-import { closeScout, useScoutHotkey } from "./console/scoutStore";
+import { useSendIntent } from "./console/ecosystemStore";
+import { closeScout, useScoutHotkey, useScoutOpen } from "./console/scoutStore";
+import { useAfterLoad } from "./console/useAfterLoad";
+
+// SCOUT's panel, the notification popups and the pass dialog: on every page,
+// but never part of its first paint. See `GlobalScout`.
+const loadDrawer = () => import("./components/Scout/ScoutDrawer");
+const loadToasts = () => import("./components/Global/NotificationToasts");
+const loadSendPasses = () => import("./components/Ecosystem/SendPassesDialog");
+const loadOverlays = () => Promise.all([loadDrawer(), loadToasts(), loadSendPasses()]);
+const ScoutDrawer = lazy(loadDrawer);
+const NotificationToasts = lazy(loadToasts);
+const SendPassesDialog = lazy(loadSendPasses);
 
 // The AUCTIQ landing — now the front door.
 const Auctiq = lazy(() => import("./pages/Auctiq"));
+// The previous landing, at /classic.
+const Home = lazy(() => import("./pages/Home"));
 const DataRoom = lazy(() => import("./pages/DataRoom"));
 const LiveAuction = lazy(() => import("./pages/LiveAuction"));
 const About = lazy(() => import("./pages/About"));
@@ -150,8 +160,9 @@ export default function App() {
         route fallback while a lazy chunk is in flight — a launcher that
         disappears during navigation reads as a bug.
 
-        Not lazy, deliberately. The whole point is that it is always there, and
-        a chunk fetched on first click would make the first open the slowest.
+        The launcher is in the main bundle, so it is always there. The panel
+        behind it is fetched as soon as the page has loaded, not on the first
+        click, which would make the first open the slowest.
       */}
       {/*
         SCOUT is advisory; the auction is not.
@@ -206,6 +217,16 @@ function GlobalScout() {
   */
   const liveBidding = /^\/auction(\/|$)/.test(pathname);
   useScoutHotkey(!liveBidding);
+
+  // Mounted once downloaded, or straight away if someone gets there first.
+  const downloaded = useAfterLoad(loadOverlays);
+  const scoutOpen = useScoutOpen();
+  const sending = useSendIntent() !== null;
+  const [scoutAsked, setScoutAsked] = useState(false);
+  const [sendAsked, setSendAsked] = useState(false);
+  if (scoutOpen && !scoutAsked) setScoutAsked(true);
+  if (sending && !sendAsked) setSendAsked(true);
+
   useEffect(() => {
     if (liveBidding) closeScout();
   }, [liveBidding]);
@@ -218,14 +239,26 @@ function GlobalScout() {
     <>
       {!liveBidding && (
         <>
-          <ScoutDrawer />
+          {(downloaded || scoutAsked) && (
+            <Suspense fallback={null}>
+              <ScoutDrawer />
+            </Suspense>
+          )}
           <ScoutLauncher />
         </>
       )}
       {/* Notification popups, on every route, for the same reason as SCOUT:
           a pass or an announcement has to be seen wherever its owner is. */}
-      <NotificationToasts />
-      <SendPassesDialog />
+      {downloaded && (
+        <Suspense fallback={null}>
+          <NotificationToasts />
+        </Suspense>
+      )}
+      {(downloaded || sendAsked) && (
+        <Suspense fallback={null}>
+          <SendPassesDialog />
+        </Suspense>
+      )}
     </>
   );
 }

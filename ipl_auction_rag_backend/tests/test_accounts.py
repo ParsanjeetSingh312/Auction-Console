@@ -133,6 +133,13 @@ class TestEndpoints:
         client.post("/api/v1/accounts/logout")
         assert client.get("/api/v1/accounts/me").status_code == 401
 
+    def test_session_answers_signed_in_and_signed_out(self, client):
+        signed_out = client.get("/api/v1/accounts/session")
+        assert signed_out.status_code == 200 and signed_out.json() == {"account": None}
+        token = register(client, "member", email="here@example.test")
+        assert client.get("/api/v1/accounts/session", headers=as_account(token)).json()["account"]["email"] == "here@example.test"
+        assert client.get("/api/v1/accounts/session", headers=as_account("made-up")).json() == {"account": None}
+
     def test_repeated_failures_are_slowed(self, client):
         register(client, "member", email="slow@example.test")
         codes = [

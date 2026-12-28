@@ -26,7 +26,7 @@ export default function ScoutLauncher() {
 
   return (
     <div
-      className={`group/launcher fixed bottom-6 right-6 z-50 flex items-center gap-2 ${open ? "max-md:hidden" : ""}`}
+      className={`scout-launcher group/launcher fixed bottom-6 right-6 z-50 flex items-center gap-2 ${open ? "max-md:hidden" : ""}`}
     >
       {/* The shortcut hint. Hidden from the accessibility tree because the
           button's own label already announces it, and a touch device has no

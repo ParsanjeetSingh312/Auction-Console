@@ -10,7 +10,8 @@
  *
  * `display=swap` so a slow font never blanks the console mid-auction.
  */
-@import url("https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Outfit:wght@400;500;600;700;800&family=Inter:wght@400;500;600&display=swap");
+/* Every family on this page, this one and the two below, is served from here. */
+@import "./fonts/fonts.css";
 
 /**
  * AUCTIQ display faces, for the dark landing only.
@@ -23,7 +24,6 @@
  * paint for most visitors, and a headline that reflows from a fallback into
  * Russo One a second later is more distracting than the download.
  */
-@import url("https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@300;400;500;600;700&family=Russo+One&display=swap");
 
 /**
  * Barlow Condensed, for the broadcast hero's headline and nothing else.
@@ -36,7 +36,6 @@
  * reason this face was chosen over the Teko the brief offered, which ships no
  * italic at all.
  */
-@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&display=swap");
 
 @tailwind base;
 @tailwind components;

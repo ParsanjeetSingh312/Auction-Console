@@ -54,6 +54,7 @@ import { useReducedMotion } from "framer-motion";
 
 import { getQuality } from "../3D/rig/quality";
 import { BEATS, beat, journey } from "../../hooks/useJourney";
+import stadiumPortrait from "../../images/stadium-portrait.jpg";
 
 // three.js is ~800KB. Behind a lazy boundary so the landing's first paint
 // never waits on it, and a tier-1 device never fetches it at all.
@@ -173,7 +174,7 @@ export default function StadiumBackdrop({
 
       <img
         ref={photo}
-        src="/stadium-portrait.jpg"
+        src={stadiumPortrait}
         alt=""
         draggable={false}
         decoding="async"

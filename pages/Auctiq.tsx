@@ -14,7 +14,7 @@
  * everywhere, would mean editing thirty-odd existing components to describe a
  * theme none of them will ever be shown in.
  */
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
@@ -146,6 +146,20 @@ export default function Auctiq({ opening = "delivery", alwaysPlay = false }: Auc
     if (landed) el.removeAttribute("inert");
     else el.setAttribute("inert", "");
   }, [landed]);
+  /*
+    Covered: in the page but not displayed, while the opaque gate is over it
+    (protoLanding.css). Laid out, the landing fetched ten fonts for text nobody
+    could see and painted a blurred photograph under solid black, both ahead of
+    the gate itself. Set in the markup, not here, because the sections measure
+    themselves as they mount; this only lifts it, under the loading screen.
+  */
+  useLayoutEffect(() => {
+    const lift = () => {
+      if (ballHandoff.phase() !== "gate") page.current?.removeAttribute("data-covered");
+    };
+    lift();
+    return ballHandoff.subscribe(lift);
+  }, []);
   const handOff = useCallback(() => {
     try {
       if (!alwaysPlay) window.sessionStorage.setItem(INTRO_SEEN, "1");
@@ -195,7 +209,7 @@ export default function Auctiq({ opening = "delivery", alwaysPlay = false }: Auc
     working.
   */
   return (
-    <div ref={page} className="auctiq proto relative min-h-screen overflow-x-clip">
+    <div ref={page} data-covered={seen ? undefined : ""} className="auctiq proto relative min-h-screen overflow-x-clip">
       {/*
         Fixed atmospheric layers, behind everything and ignoring the pointer.
         Fixed rather than scrolled so they read as the room the content is in,

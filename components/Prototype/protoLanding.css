@@ -140,3 +140,16 @@
     transform: none;
   }
 }
+
+/*
+ * While the opaque Enter screen covers the page (pages/Auctiq.tsx), nothing
+ * under it is laid out or painted: only the opening and the grain over it. The
+ * height keeps the scrollbar where it was, so lifting this moves nothing.
+ */
+.proto[data-covered] {
+  min-height: 300vh;
+}
+.proto[data-covered] > :not(.stadium-intro):not(.proto-grain),
+:root:has(.proto[data-covered]) .scout-launcher {
+  display: none;
+}

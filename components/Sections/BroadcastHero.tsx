@@ -93,7 +93,7 @@ export default function BroadcastHero() {
     the strike opening) the phase never holds and nothing here changes.
   */
   const phase = useHandoffPhase();
-  const holding = phase === "gate" || phase === "awaiting" || phase === "falling";
+  const holding = phase === "gate" || phase === "building" || phase === "awaiting" || phase === "falling";
   const columnRef = useRef<HTMLDivElement>(null);
   const wordRef = useRef<HTMLHeadingElement>(null);
   const taglineRef = useRef<HTMLDivElement>(null);
@@ -226,7 +226,7 @@ export default function BroadcastHero() {
         */}
         {/* Not before Enter is pressed: the trophy is a WebGL scene, and behind
             the Enter screen nobody can see it. The loading screen mounts it. */}
-        {phase === "gate" ? (
+        {phase === "gate" || phase === "building" ? (
           <TrophyFallback />
         ) : (
           <Suspense fallback={<TrophyFallback />}>

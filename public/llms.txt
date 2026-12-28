@@ -1,0 +1,18 @@
+# AUCTONIQ
+
+> A virtual cricket auction simulator: research players, run live auction rooms with a shared clock and purse, build a playing XI and get a report on it.
+
+AUCTONIQ is an independent project for entertainment, strategic analysis and learning. It is not affiliated with the BCCI or the IPL.
+
+## Pages
+
+- [Home](https://auctoniq.com/): the opening and an overview
+- [Data Interface](https://auctoniq.com/data): player statistics, teams and research
+- [Live Bidding](https://auctoniq.com/auction/live): create or join a live auction room
+- [AUCTEAM](https://auctoniq.com/aucteam): build a playing XI and get SCOUT's report on it
+- [About](https://auctoniq.com/about): what AUCTONIQ is and how it works
+
+## Policies
+
+- [Privacy Policy](https://auctoniq.com/privacy)
+- [Terms of Service](https://auctoniq.com/terms)

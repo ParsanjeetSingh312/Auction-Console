@@ -1,8 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+import { brotliCopies, preloadLanding } from './build/deliver.js';
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), preloadLanding(), brotliCopies()],
+  build: {
+    // Never inline a font: every small script subset would be copied into the
+    // style sheet that holds up the first paint, whether or not it is used.
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,
