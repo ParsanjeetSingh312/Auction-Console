@@ -31,7 +31,7 @@ Nothing else is needed; the entrypoint redirects all state there.
 | `RERANKER_MODEL_NAME` | `BAAI/bge-reranker-base` (the code default is the 2 GB `large`) |
 | `RERANKER_ENABLED` | `false` on the trial plan (~1 GB memory cap): skips the ~1 GB cross-encoder, results keep vector-search order. Remove it on Hobby or above |
 | `AUCTIONEER_PASSWORD` | your choice: blank keeps the auctioneer chair locked |
-| `ADMIN_API_KEY` | a long random string: blank leaves `/ingest` open to anyone |
+| `ADMIN_API_KEY` | a long random string, sent as `X-Admin-Key`. Blank: `/ingest`, `/scout/research` and the weekly refresh work only for a signed-in administrator |
 | `DATABASE_URL` | Supabase **session pooler** string, if you use Supabase. Omit to use SQLite on the volume |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | if you use Supabase |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TAVILY_API_KEY`, `HUGGINGFACE_API_KEY` | whichever you use |
@@ -48,7 +48,11 @@ Do **not** set `PORT` (Railway sets it), `PLAYWRIGHT_BROWSERS_PATH`, or `HF_HOME
 
 - **Networking → Generate Domain.** If it asks for a port, use the one in the
   deploy logs line `Starting uvicorn directly on 0.0.0.0:<port>`.
-- **Deploy → Healthcheck Path:** `/api/v1/ping`.
+- **Deploy → Healthcheck Path:** `/api/v1/ping`. `railway.json` sets this, and
+  the restart policy, on every deploy; there is nothing to do here.
+- **Volume → Backups:** switch on a Daily or Weekly schedule. The service keeps
+  its own daily copies too (`/data/backups`, seven days, `db/backups.py`), but
+  those sit on the same volume and would be lost with it.
 - **Deploy → Replicas:** 1, and no autoscaling. Auction rooms are in-process
   state; a second replica would hold a second, separate set of rooms, and
   people with the same room code could land on different ones.

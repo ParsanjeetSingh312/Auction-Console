@@ -240,6 +240,12 @@ export interface SendResult {
   balances: Balances;
 }
 
+/** Names one send, so that trying it again cannot send it twice. */
+export function newRequestKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Send passes as gifts to claim. The server checks every rule. */
 export async function sendPasses(details: {
   recipient_ids: number[];
@@ -249,6 +255,8 @@ export async function sendPasses(details: {
   generate_missing?: boolean;
   /** Sent from a room's waiting room: the recipients become its invitees. */
   room_code?: string;
+  /** From newRequestKey(): the server counts the same key once. */
+  request_key?: string;
 }): Promise<SendResult> {
   const result = await api<SendResult>("/passes/send", { method: "POST", body: JSON.stringify(details) });
   set({ balances: result.balances });

@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from config.circuit import breaker
 from config.settings import get_settings
 # Module level is safe here: db/__init__.py imports only config.settings, so
 # there is no cycle back into scout. The function-local import further down is
@@ -496,6 +497,10 @@ async def web_search(query: str, *, max_results: int | None = None,
     if not key:
         return [], ["Web search unavailable: TAVILY_API_KEY is not set."]
 
+    guard = breaker("web-search")
+    if not guard.allow():
+        return [], ["Web search is resting after repeated failures; answered without it."]
+
     limit = max_results or settings.SCOUT_SEARCH_MAX_RESULTS
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -512,7 +517,13 @@ async def web_search(query: str, *, max_results: int | None = None,
                       **({"include_domains": include_domains} if include_domains else {})},
             )
     except Exception as exc:  # noqa: BLE001
+        guard.failed()
         return [], [f"Web search failed ({type(exc).__name__}); answered without it."]
+
+    if response.status_code == 429 or response.status_code >= 500:
+        guard.failed()
+    else:
+        guard.succeeded()
 
     if response.status_code != 200:
         detail = response.text[:120].replace("\n", " ")

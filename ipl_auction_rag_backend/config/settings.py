@@ -392,11 +392,22 @@ class Settings(BaseSettings):
     # scrape/embed budget). Sent as the `X-Admin-Key` header and compared in
     # constant time.
     #
-    # Empty leaves those endpoints OPEN but logs a warning on every use, so local
-    # development keeps working unchanged. SET THIS BEFORE DEPLOYING -- an
-    # unauthenticated ingest lets anyone who can reach the API wipe and rebuild
-    # the pool.
+    # Empty leaves those endpoints OPEN on a developer's machine, with a warning
+    # on every use. On a deployment empty means CLOSED to everyone but a signed-in
+    # administrator (api/auth.py): anything that calls them with the key, such as
+    # scripts/refresh_knowledge.py, needs it set.
     ADMIN_API_KEY: str = ""
+
+    # --- Running the service (api/operations.py, db/backups.py) ---
+    # Requests a minute from one address, across the API, and to the routes that
+    # ask a model or hash a password. High enough for a hall full of people on
+    # one connection. 0 switches a limit off.
+    RATE_LIMIT_PER_MINUTE: int = 1200
+    RATE_LIMIT_COSTLY_PER_MINUTE: int = 60
+    # A request slower than this is logged as a warning.
+    SLOW_REQUEST_MS: int = 2000
+    # Days of database copies kept on a deployment. 0 switches backups off.
+    BACKUP_KEEP: int = 7
     
     # --- Retrieval Config ---
     VECTOR_SEARCH_TOP_K: int = 20

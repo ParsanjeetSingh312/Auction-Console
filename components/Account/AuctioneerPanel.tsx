@@ -19,6 +19,7 @@ import type { AuctioneerOverview } from "../../console/scheduleApi";
 import { openSendPasses } from "../../console/ecosystemStore";
 import { cardVariants } from "../../console/motion";
 import SchedulePanel from "./SchedulePanel";
+import { SkeletonLines, SkeletonTiles } from "../UI/Skeleton";
 
 const LABEL = "font-ui text-[9.5px] font-semibold uppercase tracking-[0.16em] text-slate-faint";
 const PRIMARY =
@@ -61,7 +62,13 @@ export default function AuctioneerPanel() {
       </header>
 
       {error && <p className="mt-4 font-ui text-[12.5px] text-[var(--unsold)]">{error}</p>}
-      {!data && !error && <p className="mt-4 font-ui text-[12.5px] text-slate-muted">Loading…</p>}
+      {!data && !error && (
+        <div aria-busy="true">
+          <p className="mt-4 font-ui text-[12.5px] text-slate-muted">Loading…</p>
+          <SkeletonTiles />
+          <SkeletonLines />
+        </div>
+      )}
 
       {data && given && (
         <>

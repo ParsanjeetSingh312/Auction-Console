@@ -185,6 +185,17 @@ class TestGenerateAndSend:
         free.claim_all()
         assert free.balances()["D"] == 2
 
+    def test_the_same_send_twice_arrives_once(self, client):
+        host, a = person(client, "auctioneer"), person(client, "delegate")
+        connect(host, a)
+        host.post("/api/v1/passes/generate", {"kind": "D", "quantity": 5})
+        send = {"recipient_ids": [a.id], "kind": "D", "quantity": 2, "request_key": "one-press-of-send"}
+        first, again = (host.post("/api/v1/passes/send", send) for _ in range(2))
+        assert first.status_code == again.status_code == 200
+        assert first.json() == again.json() and host.balances()["D"] == 3
+        a.claim_all()
+        assert a.balances()["D"] == 3  # the two sent, and the welcome pass
+
     def test_all_or_nothing_and_generate_missing(self, client):
         host, a, b = person(client, "auctioneer"), person(client, "delegate"), person(client, "delegate")
         connect(host, a)

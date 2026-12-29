@@ -46,7 +46,8 @@ if [ -n "$VOLUME" ]; then
     : "${CHROMA_DB_PATH:=$VOLUME/chroma_db}"
     : "${SQLITE_DB_PATH:=$VOLUME/ipl_auction.db}"
     : "${SCOUT_CHECKPOINT_PATH:=$VOLUME/scout_checkpoints.db}"
-    export HF_HOME CHROMA_DB_PATH SQLITE_DB_PATH SCOUT_CHECKPOINT_PATH
+    : "${SCOUT_MEMORY_PATH:=$VOLUME/scout_memory.db}"
+    export HF_HOME CHROMA_DB_PATH SQLITE_DB_PATH SCOUT_CHECKPOINT_PATH SCOUT_MEMORY_PATH
 fi
 
 if [ "$(id -u)" = "0" ]; then

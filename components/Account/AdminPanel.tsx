@@ -23,6 +23,7 @@ import { fetchAdminOverview } from "../../console/adminApi";
 import type { AdminOverview, AuctionDay, PerKind } from "../../console/adminApi";
 import { cardVariants } from "../../console/motion";
 import { loadStatsStatus, refreshStatsNow, useStatsStatus } from "../../console/statsApi";
+import { SkeletonLines, SkeletonTiles } from "../UI/Skeleton";
 
 const RANGES = [7, 14, 30] as const;
 
@@ -122,7 +123,13 @@ export default function AdminPanel() {
       </header>
 
       {error && <p className="mt-4 font-ui text-[12.5px] text-[var(--unsold)]">{error}</p>}
-      {!data && !error && <p className="mt-4 font-ui text-[12.5px] text-slate-muted">Loading…</p>}
+      {!data && !error && (
+        <div aria-busy="true">
+          <p className="mt-4 font-ui text-[12.5px] text-slate-muted">Loading…</p>
+          <SkeletonTiles />
+          <SkeletonLines />
+        </div>
+      )}
 
       {data && (
         <>

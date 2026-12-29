@@ -41,6 +41,7 @@ import { pressable, viewVariants } from "../../console/motion";
 import "../../console/console.css";
 
 import StadiumBackdrop from "../Sections/StadiumBackdrop";
+import { SkeletonLines } from "../UI/Skeleton";
 
 type View = "pool" | "teams" | "results" | "scout" | "block";
 
@@ -353,8 +354,9 @@ function AuctionConsoleInner() {
           )}
 
           {engine.isLoadingRoster && !engine.rosterError && (
-            <div className="panel px-4 py-10 text-center">
+            <div className="panel px-4 py-10 text-center" aria-busy="true">
               <span className="eyebrow">Loading the player pool from the RAG backend…</span>
+              <SkeletonLines className="mt-6" />
             </div>
           )}
 

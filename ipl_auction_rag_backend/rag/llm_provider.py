@@ -34,6 +34,7 @@ from typing import Any, Callable, Literal
 
 import httpx
 
+from config.circuit import breaker
 from config.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -262,6 +263,12 @@ def complete(
 
     failures: list[str] = []
     for index, provider in enumerate(chain):
+        # A vendor that has just failed several times running is skipped rather
+        # than waited for (config/circuit.py).
+        guard = breaker(f"llm:{provider}")
+        if not guard.allow():
+            failures.append(f"{provider}: resting after repeated failures")
+            continue
         try:
             reply = _dispatch(
                 provider, system, messages, task, temperature, max_tokens, timeout,
@@ -271,7 +278,9 @@ def complete(
             # A non-retriable failure is about the prompt, so the next rung
             # would refuse it too. Surface it rather than paying to confirm.
             if not exc.retriable:
+                guard.succeeded()  # It answered; the prompt was the problem.
                 raise
+            guard.failed()
             failures.append(f"{provider}: {exc}")
             remaining = chain[index + 1:]
             if remaining:
@@ -280,6 +289,7 @@ def complete(
                     provider, exc, remaining[0],
                 )
             continue
+        guard.succeeded()
         if on_answer is not None:
             on_answer(provider)
         return reply
@@ -310,7 +320,7 @@ def _dispatch(
     if provider == "gemini":
         return _complete_gemini(system, messages, task, temperature, max_tokens,
                                 timeout, json_object)
-    return _complete_groq(system, messages, task, temperature, max_tokens, json_object)
+    return _complete_groq(system, messages, task, temperature, max_tokens, json_object, timeout)
 
 
 def _complete_gemini(
@@ -416,6 +426,7 @@ def _complete_groq(
     temperature: float,
     max_tokens: int,
     json_object: bool = False,
+    timeout: float = 60.0,
 ) -> str:
     from groq import Groq  # imported lazily so Gemini users need not have it
 
@@ -429,7 +440,7 @@ def _complete_groq(
     payload = ([{"role": "system", "content": system}] if system else []) + messages
 
     try:
-        client = Groq(api_key=_clean(key))
+        client = Groq(api_key=_clean(key), timeout=timeout)
         response = client.chat.completions.create(
             model=model_for(task, "groq"),
             messages=payload,

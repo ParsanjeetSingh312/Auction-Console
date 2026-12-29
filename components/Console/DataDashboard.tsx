@@ -50,6 +50,7 @@ import { PlayerCard } from "./PlayerCard";
 
 import "../../console/console.css";
 import { askScout as askScoutNow } from "../../console/scoutStore";
+import { SkeletonLines } from "../UI/Skeleton";
 
 /** No "block" — that is the whole point of this route. */
 type View = "pool" | "teams" | "results" | "scout";
@@ -307,8 +308,9 @@ export default function DataDashboard() {
           )}
 
           {engine.isLoadingRoster && !engine.rosterError && (
-            <div className="panel px-4 py-10 text-center">
+            <div className="panel px-4 py-10 text-center" aria-busy="true">
               <span className="eyebrow">Loading the player pool from the RAG backend…</span>
+              <SkeletonLines className="mt-6" />
             </div>
           )}
 

@@ -38,7 +38,7 @@ import AuctiqNav, {
   PROBLEMS_SOLVED,
 } from "../components/Global/AuctiqNav";
 import "./about.css";
-import cricketAbout from "../images/cricket-about-white.jpg";
+import cricketAbout from "../images/cricket-about-white.webp";
 
 /** The prototype's icon for each step and each problem, in list order. */
 const STEP_ICONS: LucideIcon[] = [Users, Timer, Wallet];

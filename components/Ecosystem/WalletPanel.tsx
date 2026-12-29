@@ -17,6 +17,7 @@ import { broadcast, ledger, openSendPasses, useEcosystem } from "../../console/e
 import type { LedgerEntry } from "../../console/ecosystemStore";
 import { cardVariants } from "../../console/motion";
 import FlipPass from "../Passes/FlipPass";
+import { SkeletonLines } from "../UI/Skeleton";
 
 const BUTTON =
   "rounded-lg border border-line bg-surface-card px-3.5 py-2 font-ui text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-body transition-colors hover:border-slate-faint/60 hover:text-slate-ink";
@@ -97,7 +98,10 @@ export default function WalletPanel({ account }: { account: Account }) {
           History
         </h3>
         {entries === null ? (
-          <p className="mt-2 font-ui text-[12px] text-slate-muted">Loading…</p>
+          <div aria-busy="true">
+            <p className="mt-2 font-ui text-[12px] text-slate-muted">Loading…</p>
+            <SkeletonLines />
+          </div>
         ) : entries.length === 0 ? (
           <p className="mt-2 font-ui text-[12px] text-slate-muted">No passes have moved yet.</p>
         ) : (

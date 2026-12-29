@@ -54,6 +54,12 @@ def _ecosystem_off_by_default():
 
     settings = get_settings()
     original = settings.PASSES_ENFORCED, settings.SCOUT_FREE_LIMIT, settings.TIER_GATES, settings.AUTO_DRAW
+    limits = settings.RATE_LIMIT_PER_MINUTE, settings.RATE_LIMIT_COSTLY_PER_MINUTE
+    # The whole suite is one address making thousands of requests; and whether a
+    # developer's .env asks for admin or demo accounts must not change what is counted.
+    settings.RATE_LIMIT_PER_MINUTE = settings.RATE_LIMIT_COSTLY_PER_MINUTE = 0
+    passwords = settings.ADMIN_PASSWORD, settings.ADMIN_INITIAL_PASSWORD, settings.DEMO_ACCOUNTS_PASSWORD
+    settings.ADMIN_PASSWORD = settings.ADMIN_INITIAL_PASSWORD = settings.DEMO_ACCOUNTS_PASSWORD = ""
     settings.PASSES_ENFORCED, settings.SCOUT_FREE_LIMIT, settings.TIER_GATES = False, 0, False
     # Players put up by hand, as every room did before the random draw, so
     # tests about a lot are not racing the draw. test_hybrid_mode.py turns it on.
@@ -63,3 +69,6 @@ def _ecosystem_off_by_default():
     finally:
         (settings.PASSES_ENFORCED, settings.SCOUT_FREE_LIMIT, settings.TIER_GATES,
          settings.AUTO_DRAW) = original
+        settings.RATE_LIMIT_PER_MINUTE, settings.RATE_LIMIT_COSTLY_PER_MINUTE = limits
+        (settings.ADMIN_PASSWORD, settings.ADMIN_INITIAL_PASSWORD,
+         settings.DEMO_ACCOUNTS_PASSWORD) = passwords

@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field, field_validator
 from accounts import passes, store
 from accounts.passwords import DUMMY_HASH, hash_password, verify_password
 from accounts.store import Account, EmailTaken, Role
+from api.operations import client_ip
 from config.settings import get_settings
 
 router = APIRouter(prefix="/api/v1/accounts", tags=["Accounts"])
@@ -110,7 +111,7 @@ def _set_session(response: Response, request: Request, token: str) -> None:
 
 
 def _client(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return client_ip(request.scope)
 
 
 def _too_many(*keys: str) -> bool:

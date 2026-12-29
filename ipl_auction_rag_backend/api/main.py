@@ -35,15 +35,12 @@ from api.routes_ecosystem import router as ecosystem_router
 from api.routes_schedule import router as schedule_router
 from api.routes_stats import router as stats_router
 from api.static_files import AssetFiles, brotli_copy
+from api.operations import RateLimit, RequestMonitor, configure_logging, hosted, uvicorn_options
 from auction.room import room as auction_room
 from auction.ws import router as auction_router
 
 # Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(name)-30s | %(levelname)-7s | %(message)s",
-    datefmt="%H:%M:%S",
-)
+configure_logging()
 logger = logging.getLogger("rag.main")
 
 
@@ -333,6 +330,14 @@ async def lifespan(app: FastAPI):
 
     stats_task = asyncio.create_task(run_scheduler(), name="stats-refresh")
 
+    # A copy of the databases every day (db/backups.py). On a deployment only:
+    # a developer's machine has nothing that needs one.
+    backup_task = None
+    if hosted() and settings.BACKUP_KEEP > 0:
+        from db.backups import run_daily
+
+        backup_task = asyncio.create_task(run_daily(), name="daily-backup")
+
     # SCOUT's conversation memory and trained knowledge. Old threads are
     # pruned; a deployment that has never trained SCOUT does so now, in the
     # background, so the first question has the IPL knowledge to read.
@@ -363,6 +368,13 @@ async def lifespan(app: FastAPI):
         pass
     except Exception as exc:  # noqa: BLE001 - shutdown must not raise
         logger.warning("Keep-alive did not stop cleanly: %s", exc)
+
+    if backup_task is not None:
+        backup_task.cancel()
+        try:
+            await backup_task
+        except asyncio.CancelledError:
+            pass
 
     stats_task.cancel()
     try:
@@ -440,6 +452,10 @@ if platform_origin and platform_origin not in origins:
     origins.append(platform_origin)
     logger.info("CORS: added the platform origin %s", platform_origin)
 
+# Added first, so it is innermost: a refusal still carries the CORS and security
+# headers added around it (api/operations.py).
+app.add_middleware(RateLimit)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -469,6 +485,10 @@ async def security_headers(request, call_next):
         "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
     )
     return response
+
+
+# Added last, so it is outermost: it times everything above.
+app.add_middleware(RequestMonitor)
 
 # Mount API routes. These are registered before the frontend catch-all below,
 # so /api/v1/* always resolves here rather than being swallowed by the SPA.
@@ -613,4 +633,5 @@ if __name__ == "__main__":
         port=port,
         proxy_headers=True,
         forwarded_allow_ips="*",
+        **uvicorn_options(),
     )
