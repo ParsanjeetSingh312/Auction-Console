@@ -30,6 +30,9 @@ configured and unused.
 from __future__ import annotations
 
 import logging
+import queue
+import threading
+import time
 from typing import Any, Callable, Literal
 
 import httpx
@@ -40,7 +43,9 @@ from config.settings import get_settings
 logger = logging.getLogger(__name__)
 
 Provider = Literal["hermes", "anthropic", "gemini", "groq", "none"]
-Task = Literal["rag", "sql", "router"]
+#: "research" reads and condenses. Hermes has its own model for it; elsewhere it
+#: is served by the "rag" one.
+Task = Literal["rag", "sql", "router", "research"]
 
 #: Ladder order for `LLM_PROVIDER=auto`. Anthropic leads because configuring it
 #: costs money, which makes it the most deliberate signal an operator can send.
@@ -96,6 +101,15 @@ _PLACEHOLDERS = {
 }
 
 
+#: How much of the time left a provider may use while another waits behind it.
+#: Without a reserve, one that hangs spends the whole deadline and the fallback
+#: is never asked.
+FALLBACK_SHARE = 2 / 3
+
+#: Less time than this is not worth starting a call with, in seconds.
+MIN_CALL_SECONDS = 0.5
+
+
 class LLMError(RuntimeError):
     """
     A provider call failed. Carries a message fit to show a user.
@@ -110,6 +124,31 @@ class LLMError(RuntimeError):
     def __init__(self, message: str, *, retriable: bool = True) -> None:
         super().__init__(message)
         self.retriable = retriable
+
+
+def _failed(provider: str, detail: object, *, status: int | None = None) -> LLMError:
+    """
+    A provider's failure: its own words to the log, a plain reason to the caller.
+
+    LLMError messages travel in `notes` to the browser, and a vendor's error
+    text can name the account behind the key.
+    """
+    status = status or getattr(detail, "status_code", None)
+    timed_out = isinstance(detail, TimeoutError) or "Timeout" in type(detail).__name__
+    logger.warning("%s error%s: %s", provider, f" {status}" if status else "", str(detail)[:500])
+    if timed_out:
+        reason = "took too long to answer"
+    elif status == 429:
+        reason = "is over its usage limit"
+    elif status in (401, 403):
+        reason = "rejected its API key"
+    elif status is not None and status < 500:
+        reason = "refused the request"
+    elif status is not None:
+        reason = "is unavailable"
+    else:
+        reason = "could not be reached"
+    return LLMError(f"{provider} {reason}.")
 
 
 def _clean(value: str | None) -> str:
@@ -215,6 +254,7 @@ def model_for(task: Task, provider: Provider | None = None) -> str:
         "rag": settings.RAG_LLM_MODEL,
         "sql": settings.SQL_LLM_MODEL,
         "router": settings.ROUTER_LLM_MODEL,
+        "research": settings.RAG_LLM_MODEL,
     }[task]
 
 
@@ -242,6 +282,9 @@ def complete(
     difference between "the assistant is down" and "here is what each vendor
     said", and the second is the one an operator can act on.
 
+    `timeout` is one clock for the whole ladder, not an allowance per provider:
+    the call returns or raises within it, however many rungs are tried.
+
     `on_answer`, if given, is called with the provider that actually answered.
     That is not necessarily the head of the chain -- `active_provider()` names
     who was asked first, not who replied after an earlier rung fell through.
@@ -261,18 +304,24 @@ def complete(
     if not chain:
         raise LLMError("No language model is configured.", retriable=False)
 
+    deadline = time.monotonic() + timeout
     failures: list[str] = []
     for index, provider in enumerate(chain):
+        left = deadline - time.monotonic()
+        if left < MIN_CALL_SECONDS:
+            failures.append(f"{provider}: no time left to ask")
+            break
         # A vendor that has just failed several times running is skipped rather
         # than waited for (config/circuit.py).
         guard = breaker(f"llm:{provider}")
         if not guard.allow():
             failures.append(f"{provider}: resting after repeated failures")
             continue
+        limit = left * FALLBACK_SHARE if chain[index + 1:] else left
         try:
-            reply = _dispatch(
-                provider, system, messages, task, temperature, max_tokens, timeout,
-                json_object,
+            reply = _within(
+                limit, provider, system, messages, task, temperature, max_tokens,
+                limit, json_object,
             )
         except LLMError as exc:
             # A non-retriable failure is about the prompt, so the next rung
@@ -295,6 +344,39 @@ def complete(
         return reply
 
     raise LLMError("Every configured provider failed - " + " | ".join(failures))
+
+
+def _within(limit: float, provider: Provider, *args: Any) -> str:
+    """
+    One rung, given up on after `limit` seconds.
+
+    A transport's own timeout is not a wall clock: httpx and the SDKs apply it
+    to connecting, sending and each read separately, so a server that trickles
+    its reply can outlast it many times over. The call runs in a daemon thread
+    and is abandoned when time is up; its transport timeout ends it soon after.
+
+    An error the transports did not foresee (a KeyError on an odd response
+    body) becomes an LLMError here, so it costs one rung and not the ladder.
+    """
+    outcome: queue.SimpleQueue[tuple[str | None, Exception | None]] = queue.SimpleQueue()
+
+    def call() -> None:
+        try:
+            outcome.put((_dispatch(provider, *args), None))
+        except Exception as exc:  # noqa: BLE001 - raised again in the caller's thread
+            outcome.put((None, exc))
+
+    threading.Thread(target=call, name=f"llm-{provider}", daemon=True).start()
+    try:
+        reply, error = outcome.get(timeout=limit)
+    except queue.Empty:
+        raise _failed(provider.capitalize(), TimeoutError(f"no answer in {limit:.1f}s")) from None
+    if isinstance(error, LLMError):
+        raise error
+    if error is not None:
+        logger.error("Unexpected %s from %s", type(error).__name__, provider, exc_info=error)
+        raise LLMError(f"{provider.capitalize()} returned an unreadable response.") from error
+    return reply or ""
 
 
 def _dispatch(
@@ -320,7 +402,8 @@ def _dispatch(
     if provider == "gemini":
         return _complete_gemini(system, messages, task, temperature, max_tokens,
                                 timeout, json_object)
-    return _complete_groq(system, messages, task, temperature, max_tokens, json_object, timeout)
+    return _complete_groq(system, messages, task, temperature, max_tokens,
+                          timeout, json_object)
 
 
 def _complete_gemini(
@@ -397,7 +480,7 @@ def _complete_gemini(
             detail = response.json().get("error", {}).get("message", detail)
         except ValueError:
             pass
-        raise LLMError(f"Gemini returned {response.status_code}: {detail}")
+        raise _failed("Gemini", detail, status=response.status_code)
 
     data = response.json()
     candidates = data.get("candidates") or []
@@ -425,8 +508,8 @@ def _complete_groq(
     task: Task,
     temperature: float,
     max_tokens: int,
+    timeout: float,
     json_object: bool = False,
-    timeout: float = 60.0,
 ) -> str:
     from groq import Groq  # imported lazily so Gemini users need not have it
 
@@ -435,12 +518,14 @@ def _complete_groq(
         "rag": settings.effective_rag_key,
         "sql": settings.effective_sql_key,
         "router": settings.effective_router_key,
+        "research": settings.effective_rag_key,
     }[task]
 
     payload = ([{"role": "system", "content": system}] if system else []) + messages
 
     try:
-        client = Groq(api_key=_clean(key), timeout=timeout)
+        # No SDK retries, for the reason given in _complete_anthropic.
+        client = Groq(api_key=_clean(key), timeout=timeout, max_retries=0)
         response = client.chat.completions.create(
             model=model_for(task, "groq"),
             messages=payload,
@@ -453,7 +538,7 @@ def _complete_groq(
             **({"response_format": {"type": "json_object"}} if json_object else {}),
         )
     except Exception as exc:  # noqa: BLE001 — the SDK raises a family of errors
-        raise LLMError(f"Groq call failed: {exc}") from exc
+        raise _failed("Groq", exc) from exc
 
     content = response.choices[0].message.content
     if not content or not content.strip():
@@ -476,7 +561,7 @@ def _gemini_post(
             timeout=timeout,
         )
     except httpx.HTTPError as exc:
-        raise LLMError(f"Could not reach the Gemini API: {exc}") from exc
+        raise _failed("Gemini", exc) from exc
 
 
 def _complete_hermes(
@@ -525,11 +610,10 @@ def _complete_hermes(
         response = httpx.post(f"{base}/chat/completions", json=payload,
                               headers=headers, timeout=timeout)
     except httpx.HTTPError as exc:
-        raise LLMError(f"Could not reach Hermes at {base}: {exc}") from exc
+        raise _failed("Hermes", exc) from exc
 
     if response.status_code != 200:
-        detail = response.text[:200].replace("\n", " ")
-        raise LLMError(f"Hermes returned {response.status_code}: {detail}")
+        raise _failed("Hermes", response.text, status=response.status_code)
 
     try:
         choices = response.json().get("choices") or []
@@ -537,7 +621,8 @@ def _complete_hermes(
     except (ValueError, KeyError, IndexError) as exc:
         # A server that speaks "OpenAI-compatible" loosely lands here. Naming
         # the shape problem beats a KeyError three frames up.
-        raise LLMError(f"Hermes returned an unreadable response: {exc}") from exc
+        logger.warning("Hermes returned an unreadable response: %s", exc)
+        raise LLMError("Hermes returned an unreadable response.") from exc
 
     if not text:
         raise LLMError("Hermes returned an empty answer.")
@@ -600,7 +685,7 @@ def _complete_anthropic(
             **({"system": system} if system else {}),
         )
     except Exception as exc:  # noqa: BLE001 - the SDK raises a family of errors
-        raise LLMError(f"Anthropic call failed: {exc}") from exc
+        raise _failed("Anthropic", exc) from exc
 
     if getattr(response, "stop_reason", None) == "refusal":
         raise LLMError("Anthropic declined to answer this prompt.", retriable=False)

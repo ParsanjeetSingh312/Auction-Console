@@ -136,9 +136,11 @@ function CandidateCard({ candidate }: { candidate: Candidate }) {
 
 export interface RichStatsResponseProps {
   recommendation: AdvisorRecommendation;
+  /** Conditions SCOUT could not check, and whether the AI wrote this. */
+  notices?: string[];
 }
 
-export default function RichStatsResponse({ recommendation }: RichStatsResponseProps) {
+export default function RichStatsResponse({ recommendation, notices = [] }: RichStatsResponseProps) {
   const container = useRef<HTMLDivElement>(null);
 
   // The dossier arrives all at once — the stream sends one `result` event —
@@ -165,7 +167,8 @@ export default function RichStatsResponse({ recommendation }: RichStatsResponseP
     pipeline's notes used to sit under every answer. They read as filler to the
     people the answer is for, so they are gone; the backend still returns them
     for anyone debugging. The bid ceiling stays, because a "bid up to" figure
-    means nothing without the purse it was worked out against.
+    means nothing without the purse it was worked out against. So do `notices`:
+    a shortlist that skipped "left-arm" looks exactly like one that did not.
   */
   return (
     <div ref={container} className="space-y-3">
@@ -173,6 +176,12 @@ export default function RichStatsResponse({ recommendation }: RichStatsResponseP
       <p className="whitespace-pre-wrap font-tech text-[12.5px] leading-relaxed text-auctiq-text">
         {answer}
       </p>
+
+      {notices.length > 0 && (
+        <p role="note" className="font-tech text-[11px] leading-snug text-amber-200/90">
+          {notices.join(" ")}
+        </p>
+      )}
 
       {candidates.length > 0 && (
         <ul className="space-y-2">

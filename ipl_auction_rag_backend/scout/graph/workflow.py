@@ -42,7 +42,6 @@ import asyncio
 import logging
 import re
 import time
-from pathlib import Path
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
@@ -51,8 +50,8 @@ from config.settings import get_settings
 from scout.agents.cricket_advisor import (
     cricket_advisor_node,
     no_match_recommendation,
-    parse_constraints,
 )
+from scout.agents.constraint_parser import is_search, named_players, parse_question
 from scout.agents.data_researcher import data_researcher_node
 from scout.agents.knowledge_context import knowledge_context_node
 from scout.graph.state import (
@@ -61,19 +60,19 @@ from scout.graph.state import (
     ScoutInput,
     ScoutOutput,
     ScoutState,
-    make_serde,
     open_turn,
 )
-from scout.schemas.queries import AdvisorQuery, Constraints, TeamContext
+from scout.schemas.queries import AdvisorQuery, AdvisorRecommendation, Constraints, TeamContext
 
 logger = logging.getLogger(__name__)
 
-#: Words that mean "go and fetch new data" rather than "tell me who to bid on".
-#: Deliberately narrow: an advise turn that mentions "form" must not be
-#: rerouted into a scrape, so only imperatives about the data itself count.
-_RESEARCH_INTENT = re.compile(
-    r"\b(refresh|re-?scrape|scrape|re-?index|update the (?:data|pool|stats)|"
-    r"pull (?:the )?latest|fetch (?:the )?latest|sync)\b",
+#: Asking SCOUT to go and get new data. It is answered with how current the
+#: data is, never acted on: an ingest rewrites the pool and costs minutes of
+#: CPU, so only an administrator starts one (POST /scout/research). Until
+#: 2026-12 these words started it from the public chat, past the admin key.
+_REFRESH_REQUEST = re.compile(
+    r"\b(?:refresh|re-?scrape|scrape|re-?index|re-?train|update|sync|pull|fetch)\b(?:\s+\w+){0,3}?\s+"
+    r"(?:data|dataset|database|pool|stats|statistics|knowledge)\b",
     re.IGNORECASE,
 )
 
@@ -82,7 +81,7 @@ _RESEARCH_INTENT = re.compile(
 _STRONG_NEWS = re.compile(
     r"\b(trade[ds]?|trading|transferr?(?:ed|s)?|retain(?:ed|s)?|retention|releas(?:ed|es)|"
     r"injur(?:y|ed|ies)|ruled out|withdr[ae]wn?|withdrawal|pulled out|unavailab\w*|"
-    r"availability|replace(?:d|ment)|suspen(?:ded|sion)|banned|news|comeback|fitness)\b"
+    r"suspen(?:ded|sion)|banned|news|comeback)\b"
     r"|\bmiss(?:ed|es|ing)?\b.*\b(?:ipl|season|20\d\d)\b",
     re.IGNORECASE,
 )
@@ -90,7 +89,14 @@ _STRONG_NEWS = re.compile(
 #: "which team does Kohli play for" is news, "which team needs a keeper" is not.
 _WEAK_NEWS = re.compile(
     r"\b(?:which|what) (?:team|franchise)\b|\bplay(?:s|ing|ed)? for\b|\bjoin(?:ed|s|ing)?\b|"
-    r"\bsigned\b|\bmoved?\b|\bbought by\b|\bmiss(?:ed|es|ing)?\b|\bavailable\b|\bwhere is\b",
+    r"\bsigned\b|\bmoved?\b|\bbought by\b|\bmiss(?:ed|es|ing)?\b|\bavailab\w*|\bwhere is\b|"
+    r"\breplace[ds]?\b|\breplacements?\b|\bfitness\b|"
+    r"(?<!good )(?<!right )(?<!best )(?<!better )(?<!perfect )(?<!great )(?<!a )\bfit\b(?! into)",
+    re.IGNORECASE,
+)
+#: Asking for a stand-in, which is a player search whoever is being replaced.
+_WANTS_ONE = re.compile(
+    r"\b(?:find|suggest|recommend|need|want|good|best|cheap\w*|ideal|like[- ]for[- ]like|similar)\b.*\breplace",
     re.IGNORECASE,
 )
 
@@ -100,15 +106,17 @@ def classify_intent(question: str, *, about_a_player: bool = False) -> Intent:
     Which branch a question belongs on.
 
     A keyword rule rather than a model call. Routing is the cheapest decision in
-    the graph and the most frequent, and spending a request on it to tell
-    "refresh the data" from "was he traded?" from everything else would be a
+    the graph and the most frequent, and spending a request on it would be a
     poor trade. Anything unrecognised is an advise turn, because that is what
     the console asks for.
+
+    Never "research". A question is written by a visitor, and nothing a visitor
+    writes may start an ingest; that intent is only ever set by server code.
     """
     text = question or ""
-    if _RESEARCH_INTENT.search(text):
-        return "research"
-    if _STRONG_NEWS.search(text) or (about_a_player and _WEAK_NEWS.search(text)):
+    if _STRONG_NEWS.search(text):
+        return "news"
+    if about_a_player and _WEAK_NEWS.search(text) and not _WANTS_ONE.search(text):
         return "news"
     return "advise"
 
@@ -116,6 +124,20 @@ def classify_intent(question: str, *, about_a_player: bool = False) -> Intent:
 # ---------------------------------------------------------------------------
 # Nodes
 # ---------------------------------------------------------------------------
+
+
+def data_is_current_as_of() -> AdvisorRecommendation:
+    """The reply to "refresh the data": how current it is, and who updates it."""
+    from scout.stats_refresh import load_status
+
+    status = load_status()
+    season, when = status.get("season_through"), str(status.get("refreshed_at") or "")[:10]
+    current = f"SCOUT's figures run through the IPL {season} season" if season else "SCOUT answers from its last ingest"
+    return AdvisorRecommendation(
+        answer=f"{current}{f', last updated on {when}' if when else ''}. New data is loaded by an "
+               "administrator, not from the chat. Ask me anything about the players as they stand.",
+        engine_used="local_analyst",
+    )
 
 
 async def supervisor_node(state: ScoutState) -> dict:
@@ -128,7 +150,6 @@ async def supervisor_node(state: ScoutState) -> dict:
     """
     from scout import memory as conversation
     from scout import news as news_ledger
-    from scout.agents.cricket_advisor import named_players
 
     settings = get_settings()
     question = state.get("question", "")
@@ -136,12 +157,18 @@ async def supervisor_node(state: ScoutState) -> dict:
     # --- the conversation so far -----------------------------------------
     # Read before anything else, because it decides who "he" is -- and that
     # decides both the intent and the filters below.
-    memory = await asyncio.to_thread(conversation.load, state.get("thread_id"))
+    memory = await asyncio.to_thread(conversation.load, state.get("thread_id"), state.get("owner_id"))
     named = await asyncio.to_thread(named_players, question, surname_needs_capital=True)
     subjects = [{"id": pid, "name": name} for pid, name in named]
+    # "Compare him with Gill" is about both of them; "tell me about Gill and
+    # his average" is about Gill alone.
     carried: list[dict[str, Any]] = []
-    if not subjects:
+    if not subjects or conversation.points_past(question, [name for _, name in named]):
         carried = conversation.followup_players(question, memory)
+    if carried and subjects:
+        known = {p["id"] for p in carried}
+        carried = [*carried, *(s for s in subjects if s["id"] not in known)]
+        subjects = []
     outside_pool = news_ledger.names_in_question(question)
 
     # Intent next, because it decides the clock. A deliberate research turn
@@ -192,6 +219,7 @@ async def supervisor_node(state: ScoutState) -> dict:
         "engine_used": None,
         "refresh_cycles": 0,
         "subjects": [],
+        "notices": [],
     })
 
     if intent == "news":
@@ -200,22 +228,33 @@ async def supervisor_node(state: ScoutState) -> dict:
             notes.append("following up on " + ", ".join(p["name"] for p in carried))
 
     if intent == "advise":
-        # Parsed from THIS question only; `parse_constraints` holds no state.
-        constraints, recognised = parse_constraints(question)
+        # Parsed from THIS question only; the parser holds no state.
+        parsed = parse_question(question)
+        constraints, recognised, notices = parsed.constraints, parsed.understood, parsed.notices
 
         # A follow-up about someone already discussed: "and his economy?",
         # "what about against spin?". Taken only when the question either
         # points back in so many words or sets no filter of its own -- "what
-        # about spin bowlers?" is a new search, not a question about him.
-        if carried and (conversation.points_back(question) or constraints.is_empty()):
+        # about spin bowlers?" is a new search, not a question about him, and so
+        # is "batters like him under 5 Cr": a role with figures describes
+        # someone to find.
+        new_search = constraints.role is not None and is_search(constraints)
+        if carried and not new_search and (conversation.points_back(question) or constraints.is_empty()):
             constraints = Constraints(player_ids=[p["id"] for p in carried], limit=len(carried))
             recognised = [f"follow-up on {p['name']}" for p in carried]
             subjects = carried
+            notices = []
         elif constraints.player_ids and not subjects:
             subjects = [{"id": pid, "name": name} for pid, name in named]
 
         update["constraints"] = constraints
+        update["notices"] = notices
+        notes.extend(notices)
         notes.append("understood as: " + (", ".join(recognised) or "no filters, semantic only"))
+
+        if constraints.is_empty() and not subjects and _REFRESH_REQUEST.search(question):
+            update["recommendation"] = data_is_current_as_of()
+            update["engine_used"] = update["recommendation"].engine_used
 
         # Empty-state short-circuit, before any research is paid for. With
         # filters in the question, one cheap COUNT says whether anybody in the
@@ -303,7 +342,7 @@ async def researcher_node(state: ScoutState) -> dict:
             notes.append(f"The ingest failed ({type(exc).__name__}).")
         trained = await knowledge.train(reason="research turn")
         if trained.get("state") == "running":
-            notes.append("A training run was already in progress; SCOUT will pick up this data from it.")
+            notes.append("A training run is in progress; SCOUT trains on this data straight after it.")
         else:
             notes.append(f"Retrained SCOUT on the ingested data: {trained.get('documents')} documents.")
         merged["notes"] = notes
@@ -344,8 +383,8 @@ def route_from_supervisor(state: ScoutState) -> str:
     """
     To the researcher, unless the supervisor has already answered.
 
-    It answers only one kind of question itself: one whose filters match
-    nobody (see `supervisor_node`). Everything else goes on as before.
+    It answers two kinds of question itself: one whose filters match nobody,
+    and a request to refresh the data (see `supervisor_node`).
     """
     if state.get("intent") == "advise" and state.get("recommendation") is not None:
         return "answered"
@@ -390,66 +429,21 @@ def build() -> StateGraph:
     return graph
 
 
-_connection: Any = None
 _compiled = None
 
 
-async def _checkpointer():
+def compiled():
     """
-    The checkpointer, opened once for the process.
+    The compiled graph, built once.
 
-    **AsyncSqliteSaver, not SqliteSaver.** Every node here is a coroutine and
-    the graph is driven with `ainvoke`, and the synchronous saver raises
-    NotImplementedError from `aget_tuple` the moment the loop starts -- before
-    any node runs, so the failure looks like a graph problem rather than a
-    storage one. `aiosqlite` is already installed as a dependency of
-    langgraph-checkpoint-sqlite; it is pinned explicitly in requirements.txt
-    because this file now imports it directly rather than by accident.
-
-    `from_conn_string` is not used: it is an async context manager and takes
-    no serde, and SCOUT's state carries Pydantic models that LangGraph's
-    msgpack layer warns about today and refuses in a future version.
+    No checkpointer. The supervisor clears every per-turn field and the
+    conversation lives in scout/memory.py, so checkpoints were never read back:
+    they only kept a second copy of every chat, which "New chat" did not delete.
     """
-    import aiosqlite
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-
-    global _connection
-    if _connection is None:
-        path = Path(get_settings().SCOUT_CHECKPOINT_PATH)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _connection = await aiosqlite.connect(str(path))
-    return AsyncSqliteSaver(_connection, serde=make_serde())
-
-
-async def compiled():
-    """The compiled graph, built once."""
     global _compiled
     if _compiled is None:
-        _compiled = build().compile(checkpointer=await _checkpointer())
-        logger.info("SCOUT graph compiled with an async SQLite checkpointer")
+        _compiled = build().compile()
     return _compiled
-
-
-async def aclose() -> None:
-    """
-    Release the checkpointer's connection.
-
-    Not optional, and the failure is unusually confusing. `aiosqlite` runs its
-    connection on a background thread that is **not** a daemon, so a process
-    that never closes the connection never exits -- it finishes all its work,
-    returns from `asyncio.run`, and then sits there. Worse, anything it printed
-    is still in a buffered stdout that never flushes, so the symptom is a
-    program that appears to hang with no output at all, having in fact already
-    done everything it was asked to.
-
-    A long-running server calls this from its shutdown hook. A script calls it
-    in a `finally`.
-    """
-    global _connection, _compiled
-    if _connection is not None:
-        await _connection.close()
-        _connection = None
-    _compiled = None
 
 
 # ---------------------------------------------------------------------------
@@ -457,29 +451,21 @@ async def aclose() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def run(payload: ScoutInput, *, thread_id: str = "default") -> ScoutOutput:
+async def run(payload: ScoutInput) -> ScoutOutput:
     """
     One turn through the graph.
 
-    `thread_id` is the checkpoint key: the same id resumes a conversation, a
-    fresh one starts over. The caller owns it, because only the caller knows
-    whether two questions are the same conversation.
+    `payload.thread_id` names the conversation (scout/memory.py): the same id
+    resumes it, None is a question on its own.
 
     The final state is mapped to ScoutOutput by hand rather than through
     `output_schema`. `elapsed_seconds` is not a state field -- it is a fact
     about the run -- and a graph cannot report something it never held.
     """
-    app = await compiled()
     started = time.perf_counter()
-    if payload.thread_id is None:
-        payload = payload.model_copy(update={"thread_id": thread_id})
-
-    final: ScoutState = await app.ainvoke(
-        payload.model_dump(), {"configurable": {"thread_id": thread_id}}
-    )
-
+    final: ScoutState = await compiled().ainvoke(payload.model_dump())
     output = output_from(final, time.perf_counter() - started)
-    return await remember_turn(payload.thread_id, payload.question, output)
+    return await remember_turn(payload.thread_id, payload.question, output, payload.owner_id)
 
 
 def memory_text(output: ScoutOutput) -> str:
@@ -493,7 +479,9 @@ def memory_text(output: ScoutOutput) -> str:
     return "\n".join(lines)
 
 
-async def remember_turn(thread_id: str | None, question: str, output: ScoutOutput) -> ScoutOutput:
+async def remember_turn(
+    thread_id: str | None, question: str, output: ScoutOutput, owner_id: int | None = None,
+) -> ScoutOutput:
     """
     Write the finished turn into the conversation memory and report its size.
 
@@ -507,7 +495,7 @@ async def remember_turn(thread_id: str | None, question: str, output: ScoutOutpu
     try:
         remembered = await asyncio.to_thread(
             conversation.remember, thread_id, question, memory_text(output),
-            output.players, intent=output.intent,
+            output.players, intent=output.intent, owner=owner_id,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("could not remember the turn on %s: %s", thread_id, exc)
@@ -545,6 +533,7 @@ def output_from(final: ScoutState, elapsed_seconds: float) -> ScoutOutput:
         # well as in the accumulator, and a user reading the same sentence twice
         # assumes something ran twice.
         notes=list(dict.fromkeys(final.get("notes") or [])),
+        notices=list(final.get("notices") or []),
         refresh_cycles=final.get("refresh_cycles", 0),
         elapsed_seconds=round(elapsed_seconds, 2),
     )
@@ -613,13 +602,7 @@ if __name__ == "__main__":
         budget_seconds=60.0,
     )
 
-    async def _main():
-        try:
-            return await run(payload, thread_id="cli")
-        finally:
-            await aclose()
-
-    out = asyncio.run(_main())
+    out = asyncio.run(run(payload))
 
     print(f"intent          : {out.intent}")
     print(f"engine          : {out.engine_used}")

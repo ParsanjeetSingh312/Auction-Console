@@ -398,6 +398,16 @@ class Settings(BaseSettings):
     # scripts/refresh_knowledge.py, needs it set.
     ADMIN_API_KEY: str = ""
 
+    # The proxies allowed to say who a visitor is (X-Forwarded-For) and that
+    # they came over https (X-Forwarded-Proto): addresses or ranges, comma
+    # separated. The default is every private range, where a host's proxy or
+    # Nginx connects from. "*" trusts anyone, which lets a visitor invent an
+    # address and with it a fresh SCOUT allowance. If the deployed site stops
+    # marking its cookie Secure, the proxy is outside this list: add it.
+    FORWARDED_ALLOW_IPS: str = (
+        "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7"
+    )
+
     # --- Running the service (api/operations.py, db/backups.py) ---
     # Requests a minute from one address, across the API, and to the routes that
     # ask a model or hash a password. High enough for a hall full of people on
@@ -541,8 +551,9 @@ class Settings(BaseSettings):
     SCOUT_SIMILARITY_BAND: float = 0.06
 
     # --- Graph ---
-    # Named .db rather than .sqlite so the existing .gitignore rule for
-    # data/database/*.db already covers it. Checkpoints are state, not source.
+    # No longer written: SCOUT's graph keeps no checkpoints since 2026-12, and
+    # the conversation is in SCOUT_MEMORY_PATH. Kept so an existing
+    # deployment's setting still loads; a file left here can be deleted.
     SCOUT_CHECKPOINT_PATH: str = str(
         Path(__file__).resolve().parent.parent / "data" / "database" / "scout_checkpoints.db"
     )
@@ -620,6 +631,12 @@ class Settings(BaseSettings):
     SCOUT_MEMORY_RETENTION_DAYS: int = 30
 
     # --- Trained knowledge (scout/knowledge.py) ---
+    # Where SCOUT keeps what must survive a deploy: its knowledge, the news
+    # ledger, the feed's and the stats refresh's records, and the Cricsheet
+    # archive. Blank is this project's own `data/` folder; a host sets it to a
+    # folder on its persistent disk (deploy/docker-entrypoint.sh). A path below
+    # that is set on its own wins.
+    SCOUT_STATE_DIR: str = ""
     # What SCOUT learns from each data ingest and stats refresh: season-by-
     # season IPL lines, franchise history, league leaders, the dataset's own
     # patterns, and the player-news ledger. Rebuilt in full every time, so it
@@ -633,6 +650,28 @@ class Settings(BaseSettings):
     SCOUT_NEWS_PATH: str = str(
         Path(__file__).resolve().parent.parent / "data" / "player_news.json"
     )
+    # Train SCOUT at startup when it has no knowledge or the news has changed.
+    SCOUT_TRAIN_AT_STARTUP: bool = True
+    # The oldest advisory the IPL news feed reads (scout/tools/ipl_news_feed.py):
+    # the start of the IPL 2026 season.
+    SCOUT_NEWS_SINCE: str = "2026-03-01"
+    # Have a model read each advisory too. Off: the rules read the league's fixed
+    # phrasing well, and a run of model calls would use up the allowance that
+    # people asking SCOUT questions share.
+    SCOUT_NEWS_USE_MODEL: bool = False
+
+    def model_post_init(self, _context: object) -> None:
+        if not self.SCOUT_STATE_DIR.strip():
+            return
+        for name in ("SCOUT_KNOWLEDGE_PATH", "SCOUT_NEWS_PATH", "SCOUT_MEMORY_PATH"):
+            if name not in self.model_fields_set:
+                setattr(self, name, str(self.state_file(Path(getattr(self, name)).name)))
+
+    def state_file(self, name: str) -> Path:
+        """Where a file that must survive a deploy lives."""
+        folder = self.SCOUT_STATE_DIR.strip()
+        return (Path(folder) if folder else self.PROJECT_ROOT / "data") / name
+
     model_config ={'env_file': '.env', 'env_file_encoding': 'utf-8', 'extra': 'ignore'}
 
     @property

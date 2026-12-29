@@ -220,33 +220,34 @@ class TestIntent:
         assert classify_intent("Which team does he play for?", about_a_player=True) == "news"
         assert classify_intent("Which team does he play for?", about_a_player=False) == "advise"
 
-    def test_refresh_is_still_research(self):
+    def test_no_question_is_classified_as_an_ingest(self):
+        # Only server code sets "research"; see tests/test_scout_access.py.
         from scout.graph.workflow import classify_intent
 
-        assert classify_intent("refresh the data") == "research"
+        assert classify_intent("refresh the data") == "advise"
 
 
 class TestNamedPlayers:
     POOL = [(4, "Virat Kohli"), (27, "Jasprit Bumrah"), (40, "Travis Head")]
 
     def test_a_name_without_stats_wording_is_a_profile(self, monkeypatch):
-        from scout.agents import cricket_advisor
+        from scout.agents import constraint_parser, cricket_advisor
 
-        monkeypatch.setattr(cricket_advisor, "_pool_names", lambda: self.POOL)
+        monkeypatch.setattr(constraint_parser, "_pool_names", lambda: self.POOL)
         c, found = cricket_advisor.parse_constraints("How good is Bumrah against left-handers?")
         assert c.player_ids == [27] and found == ["profile of Jasprit Bumrah"]
 
     def test_a_lowercase_common_word_is_not_a_surname(self, monkeypatch):
-        from scout.agents import cricket_advisor
+        from scout.agents import constraint_parser, cricket_advisor
 
-        monkeypatch.setattr(cricket_advisor, "_pool_names", lambda: self.POOL)
+        monkeypatch.setattr(constraint_parser, "_pool_names", lambda: self.POOL)
         c, _ = cricket_advisor.parse_constraints("best batters head to head against spin")
         assert c.player_ids is None
 
     def test_a_filter_keeps_a_search_a_search(self, monkeypatch):
-        from scout.agents import cricket_advisor
+        from scout.agents import constraint_parser, cricket_advisor
 
-        monkeypatch.setattr(cricket_advisor, "_pool_names", lambda: self.POOL)
+        monkeypatch.setattr(constraint_parser, "_pool_names", lambda: self.POOL)
         c, _ = cricket_advisor.parse_constraints("batters like Virat Kohli under 5 Cr")
         assert c.player_ids is None and c.max_price_lakh == 500
 

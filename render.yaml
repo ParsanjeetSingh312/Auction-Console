@@ -189,6 +189,9 @@ services:
       # Strike these two if you would rather keep this file to the named set.
       - key: CHROMA_DB_PATH
         value: /var/cache/auctoniq/chroma_db
+      # SCOUT's conversations, knowledge and news ledger (config/settings.py).
+      - key: SCOUT_STATE_DIR
+        value: /var/cache/auctoniq/scout
       - key: SCOUT_CHECKPOINT_PATH
         value: /var/cache/auctoniq/scout_checkpoints.db
 

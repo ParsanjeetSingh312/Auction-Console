@@ -479,7 +479,7 @@ async def scrape_source(source_id: str, config: dict[str, Any] | None = None) ->
             outcomes.append(await fetch_dataset(
                 dataset_url, source_id=source_id, timeout=max(timeout, 120.0),
                 user_agent=agent,
-                dest_dir=Path(settings.PROJECT_ROOT) / "data" / "raw" / source_id))
+                dest_dir=settings.state_file("raw") / source_id))
 
     if urls:
         allowed: list[str] = []

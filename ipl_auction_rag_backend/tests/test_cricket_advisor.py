@@ -31,6 +31,7 @@ import json
 import pytest
 
 from rag import llm_provider
+from scout.agents import constraint_parser
 from scout.agents import cricket_advisor as ca
 from scout.agents.cricket_advisor import _clamp, parse_constraints
 from scout.graph.state import RetrievedRef
@@ -411,7 +412,7 @@ class TestProfileQuestions:
     def _parse(self, monkeypatch, question):
         from scout.agents import cricket_advisor
 
-        monkeypatch.setattr(cricket_advisor, "_pool_names", lambda: self.POOL)
+        monkeypatch.setattr(constraint_parser, "_pool_names", lambda: self.POOL)
         return cricket_advisor.parse_constraints(question)
 
     def test_the_named_player_is_the_only_filter(self, monkeypatch):

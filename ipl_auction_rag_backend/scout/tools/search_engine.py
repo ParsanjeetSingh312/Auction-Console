@@ -59,8 +59,12 @@ _NUMERIC_FILTERS: dict[str, tuple[str, str]] = {
     "min_price_lakh": ("base_price", ">="),
     "min_rating": ("rating", ">="),
     "min_bat_sr": ("bat_sr", ">="),
+    "max_bat_sr": ("bat_sr", "<="),
     "min_bat_avg": ("bat_avg", ">="),
+    "min_runs": ("total_runs", ">="),
     "max_economy": ("economy", "<="),
+    "min_economy": ("economy", ">="),
+    "max_bowl_avg": ("bowl_avg", "<="),
     "min_wickets": ("wickets", ">="),
     "min_matches": ("matches", ">="),
     # Situational splits. Populated for about half the pool (135 of 284 have
@@ -183,12 +187,17 @@ def constraints_to_sql(c: Constraints) -> tuple[str, list[Any]]:
     # A question about a split leads with that split instead (see _SPLIT_SORT);
     # every split filter already excludes NULLs, so no NULL guard is needed.
     split_order = [order for name, order in _SPLIT_SORT.items() if getattr(c, name, None) is not None]
+    asked_order = []
+    if c.sort_by:
+        # `sort_by` is one of a fixed set of column names (Constraints.sort_by).
+        direction = "ASC" if c.sort_by in ("economy", "bowl_avg", "base_price") else "DESC"
+        asked_order = [f"{c.sort_by} IS NULL", f"{c.sort_by} {direction}"]
     order_by = ", ".join(
-        split_order + ["rating IS NULL", "rating DESC", "bat_sr IS NULL", "bat_sr DESC"]
+        asked_order + split_order + ["rating IS NULL", "rating DESC", "bat_sr IS NULL", "bat_sr DESC"]
     )
     sql = (
         "SELECT id, player_name, country, role, cap_status, overseas, base_price, "
-        "rating, matches, total_runs, bat_avg, bat_sr, wickets, economy, "
+        "rating, matches, total_runs, bat_avg, bat_sr, wickets, economy, bowl_avg, "
         "sr_vs_fast, sr_vs_spin, boundary_pct_fast, boundary_pct_spin, "
         "econ_vs_lhb, econ_vs_rhb "
         f"FROM players{clause} "
@@ -218,6 +227,7 @@ def _describe(row: dict[str, Any]) -> str:
         ("boundary % vs pace", "boundary_pct_fast", ""),
         ("boundary % vs spin", "boundary_pct_spin", ""),
         ("wickets", "wickets", ""), ("economy", "economy", ""),
+        ("bowling average", "bowl_avg", ""),
         ("economy vs left-handers", "econ_vs_lhb", ""),
         ("economy vs right-handers", "econ_vs_rhb", ""),
     ):
@@ -583,6 +593,7 @@ async def retrieve_for(
     use_reranker: bool = False,
     use_web: bool = False,
     semantic_results: int = 8,
+    semantic_timeout: float = 15.0,
 ) -> RetrievalResult:
     """
     Everything the advisor needs to answer one question.
@@ -618,9 +629,29 @@ async def retrieve_for(
     async def _none() -> None:
         return None
 
+    async def _similar() -> list[RetrievedRef]:
+        # Bounded: it needs the processor, which a training run may be using.
+        # And optional: the database still answers when the model or the index
+        # cannot be read.
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(semantic, question, n_results=semantic_results), semantic_timeout)
+        except asyncio.TimeoutError:
+            why = "took too long"
+        except Exception as exc:  # noqa: BLE001 - see above
+            logger.error("similarity search failed: %s", exc)
+            why = "is unavailable"
+        result.notes.append(f"The similarity search {why}, so the player database answered alone.")
+        if filtered:
+            return []
+        # An open question has no filters to fall back on: the best-rated
+        # players, as context for the advisor and not as matches.
+        rated, _, _ = await asyncio.to_thread(by_constraints, constraints)
+        return [r.model_copy(update={"scored_by": "vector"}) for r in rated]
+
     structured, semantic_refs, age = await asyncio.gather(
         asyncio.to_thread(by_constraints, constraints) if filtered else _none(),
-        asyncio.to_thread(semantic, question, n_results=semantic_results),
+        _similar(),
         asyncio.to_thread(research_age_days),
     )
 

@@ -62,7 +62,8 @@ _SCHEMA = (
         compacted_turns  INTEGER NOT NULL DEFAULT 0,
         compactions      INTEGER NOT NULL DEFAULT 0,
         created_at       TEXT NOT NULL,
-        updated_at       TEXT NOT NULL
+        updated_at       TEXT NOT NULL,
+        owner_id         INTEGER
     )
     """,
     """
@@ -169,7 +170,22 @@ def _connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     for statement in _SCHEMA:
         conn.execute(statement)
+    # Files from before conversations had owners (2026-12).
+    if "owner_id" not in {row["name"] for row in conn.execute("PRAGMA table_info(scout_threads)")}:
+        conn.execute("ALTER TABLE scout_threads ADD COLUMN owner_id INTEGER")
     return conn
+
+
+def _open_to(conn: sqlite3.Connection, tid: str, owner: int | None) -> bool:
+    """
+    Whether `owner` (an account id, or None when signed out) may use a thread.
+
+    A signed-in user's conversation is that account's alone. One nobody has
+    signed in on opens to whoever holds its random id, and belongs to the first
+    account that continues it. A refusal reads exactly like an unknown id.
+    """
+    row = conn.execute("SELECT owner_id FROM scout_threads WHERE thread_id = ?", (tid,)).fetchone()
+    return row is None or row["owner_id"] is None or row["owner_id"] == owner
 
 
 def _valid_thread(thread_id: str | None) -> str | None:
@@ -180,12 +196,14 @@ def _valid_thread(thread_id: str | None) -> str | None:
     return thread_id if re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", thread_id) else None
 
 
-def load(thread_id: str | None) -> Memory:
+def load(thread_id: str | None, owner: int | None = None) -> Memory:
     """The thread's memory. An unknown or missing id is an empty memory."""
     tid = _valid_thread(thread_id)
     if tid is None:
         return Memory(thread_id=thread_id or "")
     with _connect() as conn:
+        if not _open_to(conn, tid, owner):
+            return Memory(thread_id=tid)
         head = conn.execute("SELECT * FROM scout_threads WHERE thread_id = ?", (tid,)).fetchone()
         rows = conn.execute(
             "SELECT question, answer, players_json, intent FROM scout_turns "
@@ -217,6 +235,7 @@ def remember(
     players: list[dict[str, Any]] | None = None,
     *,
     intent: str | None = None,
+    owner: int | None = None,
 ) -> Memory | None:
     """
     Record one finished turn, move the focus, and compact if the thread is full.
@@ -235,6 +254,8 @@ def remember(
     ]
     now = _now()
     with _connect() as conn:
+        if not _open_to(conn, tid, owner):
+            return None
         head = conn.execute("SELECT focus_json FROM scout_threads WHERE thread_id = ?", (tid,)).fetchone()
         focus = []
         if head is not None:
@@ -245,10 +266,11 @@ def remember(
         if players and len(players) <= 3:
             focus = players
         conn.execute(
-            "INSERT INTO scout_threads (thread_id, focus_json, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET "
-            "focus_json = excluded.focus_json, updated_at = excluded.updated_at",
-            (tid, json.dumps(focus), now, now),
+            "INSERT INTO scout_threads (thread_id, focus_json, created_at, updated_at, owner_id) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET "
+            "focus_json = excluded.focus_json, updated_at = excluded.updated_at, "
+            "owner_id = COALESCE(scout_threads.owner_id, excluded.owner_id)",
+            (tid, json.dumps(focus), now, now, owner),
         )
         conn.execute(
             "INSERT INTO scout_turns (thread_id, question, answer, players_json, intent, created_at) "
@@ -256,19 +278,21 @@ def remember(
             (tid, question.strip(), answer.strip(), json.dumps(players), intent, now),
         )
 
-    memory = load(tid)
+    memory = load(tid, owner)
     if memory.tokens() > get_settings().SCOUT_MEMORY_TOKEN_LIMIT:
         logger.info("thread %s passed the memory limit; compacting", tid)
-        memory = compact(tid, use_model=True)
+        memory = compact(tid, use_model=True, owner=owner)
     return memory
 
 
-def clear(thread_id: str | None) -> bool:
+def clear(thread_id: str | None, owner: int | None = None) -> bool:
     """Forget a thread entirely. True if there was anything to forget."""
     tid = _valid_thread(thread_id)
     if tid is None:
         return False
     with _connect() as conn:
+        if not _open_to(conn, tid, owner):
+            return False
         gone = conn.execute("DELETE FROM scout_turns WHERE thread_id = ?", (tid,)).rowcount
         gone += conn.execute("DELETE FROM scout_threads WHERE thread_id = ?", (tid,)).rowcount
     return gone > 0
@@ -352,7 +376,9 @@ def _model_summary(previous: str, turns: list[Turn]) -> str | None:
     return text or None
 
 
-def compact(thread_id: str | None, *, keep: int | None = None, use_model: bool = True) -> Memory:
+def compact(
+    thread_id: str | None, *, keep: int | None = None, use_model: bool = True, owner: int | None = None,
+) -> Memory:
     """
     Fold every turn but the last `keep` into the thread's summary.
 
@@ -360,7 +386,7 @@ def compact(thread_id: str | None, *, keep: int | None = None, use_model: bool =
     survives -- only what goes into the next prompt shrinks.
     """
     tid = _valid_thread(thread_id)
-    memory = load(tid)
+    memory = load(tid, owner)
     if tid is None:
         return memory
     keep = get_settings().SCOUT_MEMORY_KEEP_TURNS if keep is None else max(0, keep)
@@ -382,7 +408,7 @@ def compact(thread_id: str | None, *, keep: int | None = None, use_model: bool =
             "compactions = compactions + 1, updated_at = ? WHERE thread_id = ?",
             (summary, len(fold), _now(), tid),
         )
-    return load(tid)
+    return load(tid, owner)
 
 
 # ---------------------------------------------------------------------------
@@ -398,6 +424,7 @@ _ANAPHORA = re.compile(
     r"the first one|the second one|the third one|the last one)\b",
     re.IGNORECASE,
 )
+_COMPARED = re.compile(r"\b(?:than|with|vs\.?|versus|to|like|over|and) (?:him|them|both)\b", re.IGNORECASE)
 _CONTINUATION = re.compile(
     r"^\s*(and|also|what about|how about|compare|vs\.?|versus|more on|tell me more|"
     r"why|is he|was he|does he|did he|can he|will he|has he)\b",
@@ -409,6 +436,25 @@ _ORDINAL = {"first": 0, "second": 1, "third": 2, "fourth": 3, "fifth": 4, "last"
 def points_back(question: str) -> bool:
     """True when the question uses a word that can only mean someone already named."""
     return bool(_ANAPHORA.search(question or ""))
+
+
+def points_past(question: str, named: list[str]) -> bool:
+    """
+    True when a question that names players also means someone named before it.
+
+    A pronoun ahead of the first name can only be an earlier player ("compare
+    him with Gill"), and so can one being compared ("is Gill better than
+    him?"). One that follows a name belongs to it ("Gill and his average").
+    """
+    text = question or ""
+    starts = [
+        hit.start() for name in named
+        if (hit := re.search(rf"\b{re.escape(name)}\b", text, re.IGNORECASE)
+            or re.search(rf"\b{re.escape(name.split()[-1])}\b", text, re.IGNORECASE))
+    ]
+    if not starts:
+        return False
+    return points_back(text[:min(starts)]) or bool(_COMPARED.search(text))
 
 
 def refers_back(question: str) -> bool:
@@ -440,5 +486,5 @@ def followup_players(question: str, memory: Memory) -> list[dict[str, Any]]:
     return []
 
 
-def thread_usage(thread_id: str | None) -> dict[str, Any]:
-    return load(thread_id).usage()
+def thread_usage(thread_id: str | None, owner: int | None = None) -> dict[str, Any]:
+    return load(thread_id, owner).usage()

@@ -97,7 +97,10 @@ interface ArchivedTurn {
 const KEEP_TURNS = 2;
 
 function newThreadId(): string {
-  return `ui-${Math.random().toString(36).slice(2, 12)}`;
+  // Unguessable: signed out, holding the id is what opens the conversation.
+  // Not randomUUID, which a page served over plain http does not have.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `ui-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
 export default function ScoutDrawer() {
@@ -608,7 +611,7 @@ function TurnAnswer({
 
       {result?.recommendation && (
         <div {...r}>
-          <RichStatsResponse recommendation={result.recommendation} />
+          <RichStatsResponse recommendation={result.recommendation} notices={result.notices} />
         </div>
       )}
 

@@ -78,6 +78,10 @@ def money_lakh(lakh: int | float | None) -> str:
 NO_MATCH_ANSWER = "No players in the current pool match these statistical criteria."
 
 
+#: Shown when an answer was composed from the data because no model wrote it.
+WITHOUT_AI = "Answered without the AI, straight from SCOUT's data."
+
+
 def crore_to_lakh(crore: float) -> int:
     """
     Convert a spoken figure to the unit the backend counts in.
@@ -116,10 +120,14 @@ class Constraints(BaseModel):
     # --- form and quality ------------------------------------------------
     min_rating: float | None = Field(default=None, ge=0, le=10)
     min_bat_sr: float | None = Field(default=None, ge=0, le=400)
+    max_bat_sr: float | None = Field(default=None, ge=0, le=400)
     min_bat_avg: float | None = Field(default=None, ge=0, le=100)
     #: Bowling reads the other way round: lower economy is better, so this is a
     #: ceiling where the batting fields are floors.
     max_economy: float | None = Field(default=None, ge=0, le=30)
+    min_economy: float | None = Field(default=None, ge=0, le=30)
+    max_bowl_avg: float | None = Field(default=None, ge=0, le=200)
+    min_runs: int | None = Field(default=None, ge=0, le=20_000)
     min_wickets: int | None = Field(default=None, ge=0, le=500)
     min_matches: int | None = Field(default=None, ge=0, le=500)
 
@@ -148,6 +156,13 @@ class Constraints(BaseModel):
     #: every other filter is left unset: describing Kohli as "a capped Indian
     #: batter at a 2 Cr base" is context, not a search for others like him.
     player_ids: list[int] | None = Field(default=None, max_length=20)
+
+    #: The order asked for ("top bowlers by wickets"). A column name from this
+    #: fixed set and nothing else, because it is written into the query text.
+    sort_by: Literal[
+        "wickets", "total_runs", "matches", "rating", "bat_sr", "economy", "bowl_avg", "bat_avg",
+        "base_price",
+    ] | None = None
 
     #: How many names to come back with. Small on purpose -- a shortlist a
     #: bidder can read between two bids, not a search result page.
@@ -255,6 +270,10 @@ class AdvisorQuery(BaseModel):
     #: None when nobody is in a seat: /data is read-only and has no franchise.
     #: The advisor must still answer, just without budget reasoning.
     team: TeamContext | None = None
+
+    #: Conditions in the question that no filter could check, so the model does
+    #: not claim that a candidate meets them.
+    unchecked: list[str] = Field(default_factory=list, max_length=12)
 
     #: The lot currently on the block, when there is one. `useScout.ts` already
     #: folds this player into the question text for /api/v1/chat; carrying the

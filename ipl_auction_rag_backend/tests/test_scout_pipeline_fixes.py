@@ -238,6 +238,7 @@ class TestNoStateBleedsBetweenTurns:
     def test_a_research_turn_does_not_keep_the_last_constraints(self):
         update = asyncio.run(workflow.supervisor_node({
             "question": "refresh the data",
+            "intent": "research",  # set by server code, never read from the question
             "constraints": Constraints(role="Bowler"),
         }))
         assert update["intent"] == "research"

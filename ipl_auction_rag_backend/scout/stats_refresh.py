@@ -45,7 +45,7 @@ STYLE_RETRY_DAYS = 7
 
 
 def status_path() -> Path:
-    return Path(get_settings().PROJECT_ROOT) / "data" / "stats_status.json"
+    return get_settings().state_file("stats_status.json")
 
 
 def load_status() -> dict[str, Any]:

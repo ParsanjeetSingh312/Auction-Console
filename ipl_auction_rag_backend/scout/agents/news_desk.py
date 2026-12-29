@@ -26,6 +26,7 @@ import logging
 import re
 from typing import Any
 
+from scout.agents.evidence import news_problem
 from scout.schemas.queries import AdvisorRecommendation, Candidate, Engine, TeamContext
 
 logger = logging.getLogger(__name__)
@@ -192,7 +193,15 @@ async def answer_news(
             )
             match = re.search(r"\{.*\}", raw or "", re.DOTALL)
             parsed = json.loads(match.group(0)) if match else {}
-            answer = str(parsed.get("answer") or "").strip() or None
+            reply = parsed.get("answer")
+            answer = (reply.strip() or None) if isinstance(reply, str) else None
+            if answer:
+                # Teams, dates, figures and sources must come from the records.
+                problem = news_problem(answer, "\n".join(records), question)
+                if problem:
+                    logger.warning("news answer %s; using the records", problem)
+                    notes.append(f"The model's answer {problem}; answered from the records.")
+                    answer = None
             if answer:
                 engine = answered_by[0] if answered_by else llm_provider.active_provider()  # type: ignore[assignment]
         except Exception as exc:  # noqa: BLE001 - the records answer on their own

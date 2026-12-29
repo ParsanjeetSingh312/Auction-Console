@@ -90,3 +90,6 @@ ipl_auction_rag_backend/data/trending_snapshot.json
 # curated news ledger it reads, player_news.json, is committed.
 ipl_auction_rag_backend/data/scout_knowledge.json
 ipl_auction_rag_backend/data/scout_knowledge.json.tmp
+ipl_auction_rag_backend/data/news_feed_state.json
+ipl_auction_rag_backend/data/news_feed_state.json.tmp
+ipl_auction_rag_backend/data/player_news.json.tmp

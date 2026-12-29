@@ -200,7 +200,11 @@ async function attempt<T>(
         /* not JSON — the raw text is the best we have */
       }
       throw new RagError(
-        `${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
+        // 403 and 429 are written for the user: SCOUT closed during their
+        // auction, or their allowance used and when more is free.
+        detail && (response.status === 403 || response.status === 429)
+          ? detail
+          : `${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
         response.status,
         RETRYABLE_STATUS.has(response.status),
       );

@@ -113,7 +113,7 @@ export default function TierGate({ eyebrow, title, body, pass, actions }: Props)
                     key={action.label}
                     type="button"
                     onClick={async () => {
-                      await logOut();
+                      if (!(await logOut())) return;
                       navigate(action.to);
                     }}
                     className={action.primary ? PRIMARY : SECONDARY}

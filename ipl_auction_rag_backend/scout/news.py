@@ -18,8 +18,16 @@ an injury was reported rather than asserting it from a model's memory.
      trades in the same spreadsheet as the stats.
   3. `POST /api/v1/scout/news`, for an admin adding one record by hand.
 
-All three end up in the JSON file, which `scout.knowledge.train` embeds into
+  4. The IPL's own media advisories, collected by scout/tools/ipl_news_feed.py.
+
+All of them end up in the JSON file, which `scout.knowledge.train` embeds into
 SCOUT's knowledge collection alongside the IPL statistics.
+
+**On a host there are two files.** The one checked in with the code is replaced
+by every deploy; the live one sits on the persistent disk and holds what was
+added there. `merge_shipped` brings the first into the second at startup:
+records added, corrected or withdrawn in the repository reach the site, and
+ones an administrator deleted stay deleted.
 
 **A question nobody has a record for gets that answer.** "I have no recorded
 trade for Arshdeep Singh" is the honest reply; a model filling the gap from
@@ -31,9 +39,11 @@ import json
 import logging
 import re
 import threading
+from collections.abc import Iterable
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -101,7 +111,9 @@ class NewsItem(BaseModel):
 
     @property
     def credible(self) -> bool:
-        return any(domain in self.source_url for domain in CREDIBLE_DOMAINS)
+        # The site itself, not a mention of it: "evil.example/?r=cricbuzz.com" is not Cricbuzz.
+        host = _domain(self.source_url)
+        return any(host == domain or host.endswith("." + domain) for domain in CREDIBLE_DOMAINS)
 
     def headline(self) -> str:
         """One line a prompt or a card can carry."""
@@ -120,8 +132,11 @@ class NewsItem(BaseModel):
 
 
 def _domain(url: str) -> str:
-    match = re.match(r"https?://(?:www\.)?([^/]+)", url or "")
-    return match.group(1) if match else "source"
+    try:
+        host = (urlsplit(url or "").hostname or "").rstrip(".")
+    except ValueError:
+        host = ""
+    return host.removeprefix("www.") or "source"
 
 
 def _key(name: str) -> str:
@@ -146,17 +161,26 @@ def news_path() -> Path:
     return Path(get_settings().SCOUT_NEWS_PATH)
 
 
-def load_news() -> list[NewsItem]:
-    """Every record in the ledger. Bad records are skipped and logged."""
-    path = news_path()
+def shipped_path() -> Path:
+    """The ledger checked in with the code. The live one, unless a host keeps its own."""
+    return Path(get_settings().PROJECT_ROOT) / "data" / "player_news.json"
+
+
+def _read(path: Path) -> dict[str, Any]:
+    """A ledger file as it is on disk; {} when there is none."""
     if not path.exists():
-        return []
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return raw if isinstance(raw, dict) else {"items": raw}
+
+
+def load_news(path: Path | None = None) -> list[NewsItem]:
+    """Every record in the ledger. Bad records are skipped and logged."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        entries = _read(path or news_path()).get("items")
     except Exception as exc:  # noqa: BLE001 - an unreadable ledger reads as empty
         logger.warning("player_news.json unreadable: %s", exc)
         return []
-    entries = raw.get("items", []) if isinstance(raw, dict) else raw
     items: list[NewsItem] = []
     for entry in entries or []:
         try:
@@ -166,8 +190,20 @@ def load_news() -> list[NewsItem]:
     return items
 
 
-def _save(items: list[NewsItem]) -> None:
+def _save(
+    items: Iterable[NewsItem], *, deleted: Iterable[str] | None = None, shipped: dict[str, str] | None = None,
+) -> None:
+    """
+    Write the ledger. `deleted` and `shipped` are kept as they were unless given.
+
+    Refuses to replace a file it cannot read: `load_news` reads one as empty,
+    and saving that would turn a damaged ledger into a lost one.
+    """
     path = news_path()
+    held = _read(path)
+    deleted = held.get("deleted", []) if deleted is None else sorted(set(deleted))
+    shipped = held.get("shipped", {}) if shipped is None else shipped
+    ordered = sorted(items, key=lambda i: (i.reported_on or date.min, i.player_name), reverse=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "about": (
@@ -180,7 +216,11 @@ def _save(items: list[NewsItem]) -> None:
             "unavailable|suspension|returned|other), season, from_team, to_team, "
             "summary, reported_on (YYYY-MM-DD), source_name, source_url."
         ),
-        "items": [item.model_dump(mode="json", exclude_none=True) for item in items],
+        "items": [item.model_dump(mode="json", exclude_none=True) for item in ordered],
+        # Ids removed on purpose, so no later merge or collection restores them.
+        **({"deleted": deleted} if deleted else {}),
+        # What each record from the repository looked like when last merged.
+        **({"shipped": shipped} if shipped else {}),
     }
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -201,12 +241,20 @@ def _resolve_pool_id(name: str) -> int | None:
     return None
 
 
-def upsert(new: list[NewsItem]) -> tuple[int, int]:
-    """Add records, replacing any with the same id. Returns (added, updated)."""
+def upsert(new: list[NewsItem], *, restore: bool = True) -> tuple[int, int]:
+    """
+    Add records, replacing any with the same id. Returns (added, updated).
+
+    With `restore`, one that was deleted before comes back: someone is adding it
+    by hand. The workbook is re-read on every run, so its rows do not.
+    """
     added = updated = 0
     with _lock:
+        deleted = set(_read(news_path()).get("deleted", []))
         items = {item.id or _item_id(item): item for item in load_news()}
         for item in new:
+            if not restore and (item.id or _item_id(item)) in deleted:
+                continue
             item = item.model_copy(update={
                 "id": item.id or _item_id(item),
                 "player_id": item.player_id or _resolve_pool_id(item.player_name),
@@ -217,13 +265,96 @@ def upsert(new: list[NewsItem]) -> tuple[int, int]:
             else:
                 added += 1
             items[item.id] = item
-        ordered = sorted(
-            items.values(),
-            key=lambda i: (i.reported_on or date.min, i.player_name),
-            reverse=True,
-        )
-        _save(ordered)
+        _save(items.values(), deleted=deleted - set(items))
     return added, updated
+
+
+#: Kinds that report the same event in different words.
+_SAME_EVENT: dict[str, str] = {
+    "injury": "out", "ruled_out": "out", "withdrawn": "out", "unavailable": "out",
+    "trade": "moved", "signed": "moved",
+}
+
+
+def _same_event(a: NewsItem, b: NewsItem) -> bool:
+    if _key(a.player_name) != _key(b.player_name):
+        return False
+    if _SAME_EVENT.get(a.kind, a.kind) != _SAME_EVENT.get(b.kind, b.kind):
+        return False
+    if a.source_url.rstrip("/") == b.source_url.rstrip("/"):
+        return True
+    if a.season != b.season or a.reported_on is None or b.reported_on is None:
+        return False
+    return abs((a.reported_on - b.reported_on).days) <= 14
+
+
+def add_collected(new: list[NewsItem]) -> int:
+    """
+    Add records found automatically, and return how many were new.
+
+    Nobody has read these, so they never replace a record, repeat an event the
+    ledger already holds, or bring back one that was deleted.
+    """
+    with _lock:
+        deleted = set(_read(news_path()).get("deleted", []))
+        held = load_news()
+        fresh: list[NewsItem] = []
+        for item in new:
+            item = item.model_copy(update={"id": item.id or _item_id(item)})
+            if item.id in deleted or any(_same_event(item, other) for other in [*held, *fresh]):
+                continue
+            fresh.append(item.model_copy(update={
+                "player_id": item.player_id or _resolve_pool_id(item.player_name),
+                "added_at": datetime.now(timezone.utc),
+            }))
+        if fresh:
+            _save([*held, *fresh])
+    return len(fresh)
+
+
+def _content(item: NewsItem) -> str:
+    """A record's substance, to tell whether it was changed."""
+    import hashlib
+
+    return hashlib.sha1(item.model_dump_json(exclude={"added_at", "player_id"}).encode("utf-8")).hexdigest()[:16]
+
+
+def merge_shipped() -> dict[str, int]:
+    """
+    Bring the repository's ledger into the live one. Called at startup.
+
+    For each record: new ones are added, ones corrected in the repository since
+    the last merge replace the live copy, and ones withdrawn from it go, unless
+    they were edited here. A record deleted here stays deleted.
+    """
+    counts = {"added": 0, "updated": 0, "withdrawn": 0}
+    source, target = shipped_path(), news_path()
+    if not source.exists() or (target.exists() and source.samefile(target)):
+        return counts
+    with _lock:
+        raw = _read(target)  # a damaged live file raises here, and is left alone
+        before: dict[str, str] = raw.get("shipped", {})
+        deleted = set(raw.get("deleted", [])) | set(_read(source).get("deleted", []))
+        shipped = {i.id or _item_id(i): i for i in load_news(source)}
+        live = {i.id or _item_id(i): i for i in load_news(target)}
+
+        for item_id, item in shipped.items():
+            if item_id in deleted:
+                live.pop(item_id, None)
+            elif item_id not in live:
+                live[item_id] = item.model_copy(update={"id": item_id})
+                counts["added"] += 1
+            elif item_id in before and before[item_id] != _content(item):
+                live[item_id] = item.model_copy(update={"id": item_id})
+                counts["updated"] += 1
+        for item_id, content in before.items():
+            if item_id not in shipped and item_id in live and _content(live[item_id]) == content:
+                del live[item_id]
+                counts["withdrawn"] += 1
+        now = {item_id: _content(item) for item_id, item in shipped.items()}
+        if any(counts.values()) or now != before or not target.exists():
+            _save(live.values(), deleted=deleted, shipped=now)
+    return counts
 
 
 def delete(item_id: str) -> bool:
@@ -232,7 +363,7 @@ def delete(item_id: str) -> bool:
         kept = [i for i in items if i.id != item_id]
         if len(kept) == len(items):
             return False
-        _save(kept)
+        _save(kept, deleted=[*_read(news_path()).get("deleted", []), item_id])
     return True
 
 

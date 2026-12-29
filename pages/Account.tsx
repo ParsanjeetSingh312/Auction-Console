@@ -109,7 +109,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={async () => {
-                    await logOut();
+                    if (!(await logOut())) return;
                     navigate("/login", { replace: true });
                   }}
                   className={BUTTON}

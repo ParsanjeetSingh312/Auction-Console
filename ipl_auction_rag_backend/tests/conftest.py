@@ -72,3 +72,36 @@ def _ecosystem_off_by_default():
         settings.RATE_LIMIT_PER_MINUTE, settings.RATE_LIMIT_COSTLY_PER_MINUTE = limits
         (settings.ADMIN_PASSWORD, settings.ADMIN_INITIAL_PASSWORD,
          settings.DEMO_ACCOUNTS_PASSWORD) = passwords
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_training_at_startup():
+    """
+    Opening the app in a test must not train SCOUT: that embeds a thousand
+    documents on the CPU and writes over the developer's own knowledge file.
+    """
+    from config.settings import get_settings
+
+    settings = get_settings()
+    original, settings.SCOUT_TRAIN_AT_STARTUP = settings.SCOUT_TRAIN_AT_STARTUP, False
+    try:
+        yield
+    finally:
+        settings.SCOUT_TRAIN_AT_STARTUP = original
+
+
+@pytest.fixture(autouse=True)
+def _real_model_call_restored(monkeypatch):
+    """
+    Several tests assign a fake straight onto llm_provider.complete or the
+    advisor's retrieve_for. Put the real ones back after each test, so a fake
+    never answers for the next file. The same
+    for the breakers: failures staged in one test must not rest a provider in another.
+    """
+    from config import circuit
+    from rag import llm_provider
+    from scout.agents import cricket_advisor
+
+    monkeypatch.setattr(llm_provider, "complete", llm_provider.complete)
+    monkeypatch.setattr(cricket_advisor, "retrieve_for", cricket_advisor.retrieve_for)
+    circuit.reset()

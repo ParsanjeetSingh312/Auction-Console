@@ -87,6 +87,8 @@ export interface ScoutAdvice {
   research: Record<string, unknown> | null;
   engine_used: string | null;
   notes: string[];
+  /** What the user should always see: a condition that could not be checked, or an answer without the AI. */
+  notices?: string[];
   refresh_cycles: number;
   elapsed_seconds: number;
   /** The pool players this answer was about — "him" in the next question. */

@@ -13,18 +13,40 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from accounts import quota
+from accounts.store import Account
 from api.routes_accounts import account_from_request
+from auction.rooms import registry
 
 
-def _key(request: Request) -> str | None:
-    account = account_from_request(request)
+def _refuse_bidder(account: Account | None) -> None:
+    """
+    No SCOUT for an account bidding in a running auction, from any page or device.
+
+    By seat, not by account role: the auctioneer running the room keeps SCOUT,
+    and so does a delegate who is not in an auction.
+    """
+    if account is not None and registry.held_by(account.id) is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="SCOUT is closed to delegates while their auction is running. It is back when the auction ends.",
+        )
+
+
+async def no_scout_while_bidding(request: Request) -> None:
+    """The same rule, for a route that has its own allowance (AUCTEAM's report)."""
+    _refuse_bidder(await asyncio.to_thread(account_from_request, request))
+
+
+def _key(request: Request, account: Account | None) -> str | None:
     address = request.client.host if request.client else "unknown"
     return quota.key_for(account, address)
 
 
 async def use_scout_allowance(request: Request) -> None:
     """Spend one SCOUT request, or refuse with 429 and when it frees up."""
-    key = await asyncio.to_thread(_key, request)
+    account = await asyncio.to_thread(account_from_request, request)
+    _refuse_bidder(account)
+    key = _key(request, account)
     result = await asyncio.to_thread(quota.take, key)
     if not result["allowed"]:
         wait = max(0, int((result["resets_at"] or time.time()) - time.time()))
@@ -39,5 +61,5 @@ async def use_scout_allowance(request: Request) -> None:
 
 
 async def scout_allowance(request: Request) -> dict[str, Any]:
-    key = await asyncio.to_thread(_key, request)
+    key = _key(request, await asyncio.to_thread(account_from_request, request))
     return await asyncio.to_thread(quota.status, key)

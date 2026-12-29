@@ -213,6 +213,16 @@ class RoomRegistry:
     def entries(self) -> list[RoomEntry]:
         return list(self._rooms.values())
 
+    def held_by(self, account_id: int | None) -> tuple[RoomEntry, int] | None:
+        """The running auction this account is bidding in, and its franchise there."""
+        if account_id is None:
+            return None
+        for entry in self._rooms.values():
+            team_id = entry.room.team_held_by(account_id)
+            if team_id is not None:
+                return entry, team_id
+        return None
+
     def any_running(self) -> tuple[bool, str]:
         """Whether a lot is in play in any room, and that room's phase."""
         for entry in self._rooms.values():

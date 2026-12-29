@@ -14,6 +14,7 @@
 import { useSyncExternalStore } from "react";
 
 import { apiUrl } from "./apiBase";
+import { mayLeaveAuction } from "./auctionLock";
 
 export type Role = "auctioneer" | "delegate" | "member";
 
@@ -206,12 +207,15 @@ export async function changeEmail(newEmail: string, password: string): Promise<A
   return account;
 }
 
-export async function logOut(): Promise<void> {
+/** False, with the warning shown, for a bidder in a running auction: still logged in. */
+export async function logOut(): Promise<boolean> {
+  if (!mayLeaveAuction()) return false;
   try {
     await call("/logout", { method: "POST" });
   } finally {
     set({ status: "ready", account: null });
   }
+  return true;
 }
 
 /** The signed-in account, re-rendering when it changes. Starts the first load. */

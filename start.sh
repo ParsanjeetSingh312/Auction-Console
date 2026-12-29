@@ -152,7 +152,7 @@ step "Starting AUCTONIQ on $HOST:$PORT"
 #     platform that routes to the external interface; 127.0.0.1 behind Nginx,
 #     where binding anything wider publishes an untrusted port.
 #
-# --forwarded-allow-ips '*'
+# --forwarded-allow-ips
 #     Whatever terminates TLS -- Render's proxy, or Nginx on the VPS -- proxies
 #     to this process over plain HTTP carrying X-Forwarded-Proto: https. uvicorn
 #     ignores those headers unless the immediate peer is in this list, so
@@ -160,15 +160,13 @@ step "Starting AUCTONIQ on $HOST:$PORT"
 #     redirect it builds comes out as http://, which a browser on an https page
 #     then refuses as mixed content.
 #
-#     '*' is safe in BOTH topologies, for the same underlying reason: nothing
-#     can reach this process except the proxy in front of it. On Render that is
-#     the platform's network; on the VPS it is because HOST=127.0.0.1 means the
-#     only possible peer is a process on the same machine. If you ever widen
-#     HOST on a public box, this becomes a real header-spoofing surface and must
-#     be narrowed to the proxy's address.
+#     Private ranges only, where the platform's proxy or Nginx connects from.
+#     It used to be '*', which believes the header whoever sends it: a visitor
+#     could invent an address and get a fresh SCOUT allowance with it. Set
+#     FORWARDED_ALLOW_IPS if your proxy connects from somewhere else.
 #
 #     Note also that auction/ws.py's RateLimiter is per connection, not per IP,
-#     so no access control depends on this.
+#     so no access control there depends on this; SCOUT's allowance does.
 #
 # NO --reload
 #     Same reason start.ps1 defaults it off: a reload drops every open
@@ -186,4 +184,4 @@ exec "$PYTHON" -m uvicorn api.main:app \
     --host "$HOST" \
     --port "$PORT" \
     --proxy-headers \
-    --forwarded-allow-ips '*'
+    --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7}"
