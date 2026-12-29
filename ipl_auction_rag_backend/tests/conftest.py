@@ -93,12 +93,15 @@ def _no_training_at_startup():
 @pytest.fixture(autouse=True)
 def _real_model_call_restored(monkeypatch):
     """
-    Several tests assign a fake straight onto llm_provider.complete. Put the real
-    one back after each test, so a fake never answers for the next file. The same
+    Several tests assign a fake straight onto llm_provider.complete or the
+    advisor's retrieve_for. Put the real ones back after each test, so a fake
+    never answers for the next file. The same
     for the breakers: failures staged in one test must not rest a provider in another.
     """
     from config import circuit
     from rag import llm_provider
+    from scout.agents import cricket_advisor
 
     monkeypatch.setattr(llm_provider, "complete", llm_provider.complete)
+    monkeypatch.setattr(cricket_advisor, "retrieve_for", cricket_advisor.retrieve_for)
     circuit.reset()
