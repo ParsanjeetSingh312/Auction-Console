@@ -192,7 +192,8 @@ async def answer_news(
             )
             match = re.search(r"\{.*\}", raw or "", re.DOTALL)
             parsed = json.loads(match.group(0)) if match else {}
-            answer = str(parsed.get("answer") or "").strip() or None
+            reply = parsed.get("answer")
+            answer = (reply.strip() or None) if isinstance(reply, str) else None
             if answer:
                 engine = answered_by[0] if answered_by else llm_provider.active_provider()  # type: ignore[assignment]
         except Exception as exc:  # noqa: BLE001 - the records answer on their own

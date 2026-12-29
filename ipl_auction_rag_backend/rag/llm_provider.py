@@ -30,6 +30,9 @@ configured and unused.
 from __future__ import annotations
 
 import logging
+import queue
+import threading
+import time
 from typing import Any, Callable, Literal
 
 import httpx
@@ -95,6 +98,15 @@ _PLACEHOLDERS = {
 }
 
 
+#: How much of the time left a provider may use while another waits behind it.
+#: Without a reserve, one that hangs spends the whole deadline and the fallback
+#: is never asked.
+FALLBACK_SHARE = 2 / 3
+
+#: Less time than this is not worth starting a call with, in seconds.
+MIN_CALL_SECONDS = 0.5
+
+
 class LLMError(RuntimeError):
     """
     A provider call failed. Carries a message fit to show a user.
@@ -119,8 +131,11 @@ def _failed(provider: str, detail: object, *, status: int | None = None) -> LLME
     text can name the account behind the key.
     """
     status = status or getattr(detail, "status_code", None)
+    timed_out = isinstance(detail, TimeoutError) or "Timeout" in type(detail).__name__
     logger.warning("%s error%s: %s", provider, f" {status}" if status else "", str(detail)[:500])
-    if status == 429:
+    if timed_out:
+        reason = "took too long to answer"
+    elif status == 429:
         reason = "is over its usage limit"
     elif status in (401, 403):
         reason = "rejected its API key"
@@ -263,6 +278,9 @@ def complete(
     difference between "the assistant is down" and "here is what each vendor
     said", and the second is the one an operator can act on.
 
+    `timeout` is one clock for the whole ladder, not an allowance per provider:
+    the call returns or raises within it, however many rungs are tried.
+
     `on_answer`, if given, is called with the provider that actually answered.
     That is not necessarily the head of the chain -- `active_provider()` names
     who was asked first, not who replied after an earlier rung fell through.
@@ -282,12 +300,18 @@ def complete(
     if not chain:
         raise LLMError("No language model is configured.", retriable=False)
 
+    deadline = time.monotonic() + timeout
     failures: list[str] = []
     for index, provider in enumerate(chain):
+        left = deadline - time.monotonic()
+        if left < MIN_CALL_SECONDS:
+            failures.append(f"{provider}: no time left to ask")
+            break
+        limit = left * FALLBACK_SHARE if chain[index + 1:] else left
         try:
-            reply = _dispatch(
-                provider, system, messages, task, temperature, max_tokens, timeout,
-                json_object,
+            reply = _within(
+                limit, provider, system, messages, task, temperature, max_tokens,
+                limit, json_object,
             )
         except LLMError as exc:
             # A non-retriable failure is about the prompt, so the next rung
@@ -307,6 +331,39 @@ def complete(
         return reply
 
     raise LLMError("Every configured provider failed - " + " | ".join(failures))
+
+
+def _within(limit: float, provider: Provider, *args: Any) -> str:
+    """
+    One rung, given up on after `limit` seconds.
+
+    A transport's own timeout is not a wall clock: httpx and the SDKs apply it
+    to connecting, sending and each read separately, so a server that trickles
+    its reply can outlast it many times over. The call runs in a daemon thread
+    and is abandoned when time is up; its transport timeout ends it soon after.
+
+    An error the transports did not foresee (a KeyError on an odd response
+    body) becomes an LLMError here, so it costs one rung and not the ladder.
+    """
+    outcome: queue.SimpleQueue[tuple[str | None, Exception | None]] = queue.SimpleQueue()
+
+    def call() -> None:
+        try:
+            outcome.put((_dispatch(provider, *args), None))
+        except Exception as exc:  # noqa: BLE001 - raised again in the caller's thread
+            outcome.put((None, exc))
+
+    threading.Thread(target=call, name=f"llm-{provider}", daemon=True).start()
+    try:
+        reply, error = outcome.get(timeout=limit)
+    except queue.Empty:
+        raise _failed(provider.capitalize(), TimeoutError(f"no answer in {limit:.1f}s")) from None
+    if isinstance(error, LLMError):
+        raise error
+    if error is not None:
+        logger.error("Unexpected %s from %s", type(error).__name__, provider, exc_info=error)
+        raise LLMError(f"{provider.capitalize()} returned an unreadable response.") from error
+    return reply or ""
 
 
 def _dispatch(
@@ -332,7 +389,8 @@ def _dispatch(
     if provider == "gemini":
         return _complete_gemini(system, messages, task, temperature, max_tokens,
                                 timeout, json_object)
-    return _complete_groq(system, messages, task, temperature, max_tokens, json_object)
+    return _complete_groq(system, messages, task, temperature, max_tokens,
+                          timeout, json_object)
 
 
 def _complete_gemini(
@@ -437,6 +495,7 @@ def _complete_groq(
     task: Task,
     temperature: float,
     max_tokens: int,
+    timeout: float,
     json_object: bool = False,
 ) -> str:
     from groq import Groq  # imported lazily so Gemini users need not have it
@@ -451,7 +510,8 @@ def _complete_groq(
     payload = ([{"role": "system", "content": system}] if system else []) + messages
 
     try:
-        client = Groq(api_key=_clean(key))
+        # No SDK retries, for the reason given in _complete_anthropic.
+        client = Groq(api_key=_clean(key), timeout=timeout, max_retries=0)
         response = client.chat.completions.create(
             model=model_for(task, "groq"),
             messages=payload,

@@ -1,6 +1,6 @@
 # SCOUT hardening — file-by-file implementation plan
 
-**Date:** 2026-12-28 · **Phase:** Performance Enhancing · **Status:** stage 1 built on 2026-12-28; stages 2–6 to do
+**Date:** 2026-12-28 · **Phase:** Performance Enhancing · **Status:** stage 1 built on 2026-12-28, stage 2 on 2026-12-29; stages 3–6 to do
 **Goal:** SCOUT is safe to expose publicly, gives answers whose figures can be traced to our data, and keeps its data across deploys.
 **Deadline that matters:** IILMUN trial, 23–24 January 2027. Stages 1–4 should be finished before it.
 
@@ -119,15 +119,20 @@ Files: `auction/room.py`, `auction/rooms.py`, `auction/ws.py`, `api/scout_quota.
 - One test per V1–V5, N1 and N2, plus "user B cannot continue user A's thread".
 - Change the existing test that expects "refresh the data" to mean `research`.
 
-## Stage 2 — Never crash, never hang
+## Stage 2 — Never crash, never hang (done)
 
 **2.1 `ipl_auction_rag_backend/rag/llm_provider.py`** (Q6)
 - Pass the timeout to Groq and set its retries to 0, as the Anthropic path already does.
-- Give the whole provider ladder one deadline. Today each provider gets the full timeout in turn.
+- Give the whole provider ladder one deadline. Before, each provider got the full timeout in turn.
+- A provider with another behind it may use two thirds of the time left, so a hung one cannot starve the fallback. The limit is wall-clock time: a reply that trickles in is abandoned too.
+- An unexpected error from one provider moves on to the next instead of ending the request.
 
 **2.2 `ipl_auction_rag_backend/scout/agents/cricket_advisor.py`** (Q5)
 - Clean the model's reply before `_clamp`: drop candidates that aren't objects, and convert numeric text such as `"5000"` to a number so one bad bid no longer discards the whole answer.
+- The same clean-up covers `notes`, `evidence` and `risks` sent as text, and lines past their length limit. "12.5 Cr" is read as 1,250 lakh; a bid that is not one clear amount is left out and reported.
 - *Done when:* text, null, nested lists and wrong types all produce a usable answer.
+
+Tests: `tests/test_scout_resilience.py`.
 
 ## Stage 3 — Understand the question
 

@@ -455,8 +455,81 @@ def _extract_json(text: str) -> dict[str, Any] | None:
         return None
     try:
         return json.loads(candidate[start : end + 1])
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):  # RecursionError: absurdly deep nesting
         return None
+
+
+_BID = re.compile(
+    r"(?:\u20b9|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(cr|crores?|l|lakhs?|lacs?)?\.?", re.IGNORECASE
+)
+
+
+def _bid_lakh(value: Any) -> int | None:
+    """
+    A suggested bid as whole lakh, or None if it is not one amount.
+
+    The prompt asks for a number of lakh; models also send "5000", "1,200" and
+    "12.5 Cr". A range or a phrase is None: guessing at money is worse than
+    showing no bid.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        match = _BID.fullmatch(value.replace(",", "").strip())
+        if match is None:
+            return None
+        crore = (match.group(2) or "").lower().startswith("c")
+        value = float(match.group(1)) * (100 if crore else 1)
+    if not isinstance(value, (int, float)) or not 0 <= value < float("inf"):
+        return None
+    return round(value)
+
+
+def _texts(value: Any, most: int) -> list[str]:
+    """The lines of text in `value`, which may be one string or a mixed list."""
+    items = value if isinstance(value, list) else [value]
+    return [
+        str(item).strip() for item in items
+        if isinstance(item, (str, int, float)) and not isinstance(item, bool) and str(item).strip()
+    ][:most]
+
+
+def _normalise(payload: dict[str, Any], notes: list[str]) -> None:
+    """
+    Give a reply the shapes the rest of `advise` relies on, in place.
+
+    Runs before anything reads the reply. It repairs form only: text where a
+    list belongs, a number sent as text, a line past its length limit. What a
+    candidate claims, and whether they are in the pool, is checked later.
+    """
+    if isinstance(payload.get("answer"), str):
+        payload["answer"] = payload["answer"].strip()[:4_000]
+    payload["notes"] = _texts(payload.get("notes"), 12)
+    # The graph's count, not the model's to report.
+    payload.pop("refresh_cycles", None)
+
+    sent = payload.get("candidates")
+    sent = sent if isinstance(sent, list) else [] if sent is None else [sent]
+    flat = [c for item in sent for c in (item if isinstance(item, list) else [item])]
+    candidates = [c for c in flat if isinstance(c, dict)]
+    if len(candidates) < len(flat):
+        notes.append(f"Dropped {len(flat) - len(candidates)} candidate(s) that were not objects.")
+
+    for candidate in candidates:
+        for key, most in (("evidence", 8), ("risks", 6)):
+            if key in candidate:  # a missing field is named as missing, later
+                candidate[key] = _texts(candidate[key], most)
+        if isinstance(candidate.get("rationale"), str):
+            candidate["rationale"] = candidate["rationale"].strip()[:600]
+        bid = candidate.get("suggested_max_bid_lakh")
+        if bid is not None:
+            candidate["suggested_max_bid_lakh"] = _bid_lakh(bid)
+            if candidate["suggested_max_bid_lakh"] is None:
+                notes.append(
+                    f"{str(candidate.get('player_name', 'a candidate'))[:120]}: "
+                    "the suggested bid was not a usable amount and has been left out."
+                )
+    payload["candidates"] = candidates
 
 
 def _clamp(payload: dict[str, Any], team: TeamContext | None, notes: list[str]) -> None:
@@ -474,7 +547,7 @@ def _clamp(payload: dict[str, Any], team: TeamContext | None, notes: list[str]) 
 
     for candidate in payload.get("candidates") or []:
         bid = candidate.get("suggested_max_bid_lakh")
-        if isinstance(bid, (int, float)) and bid > team.max_bid_lakh:
+        if bid is not None and bid > team.max_bid_lakh:
             notes.append(
                 f"{candidate.get('player_name', 'a candidate')}: suggested "
                 f"{money_lakh(bid)} was above the {money_lakh(team.max_bid_lakh)} "
@@ -843,6 +916,7 @@ async def advise(
     )
     payload["engine_used"] = engine
     payload["max_bid_lakh"] = query.team.max_bid_lakh if query.team else None
+    _normalise(payload, notes)
     _clamp(payload, query.team, notes)
 
     # Validate candidates one at a time rather than the whole reply at once.
@@ -852,7 +926,7 @@ async def advise(
     # same question answers well one minute and falls back to rule-based prose
     # the next. A candidate that does not satisfy the contract is dropped and
     # named; the rest are kept.
-    raw_candidates = list(payload.pop("candidates", None) or [])
+    raw_candidates = payload.pop("candidates")
     payload = _strip_unknown(payload, _REPLY_KEYS | {"candidates"}, "the reply", notes)
 
     # The players the model was actually shown, by id. A candidate whose id is
@@ -862,9 +936,6 @@ async def advise(
 
     kept: list[Candidate] = []
     for item in raw_candidates:
-        if not isinstance(item, dict):
-            notes.append("Dropped a candidate that was not an object.")
-            continue
         name = item.get("player_name", "an unnamed candidate")
         item = _strip_unknown(item, _CANDIDATE_KEYS, str(name), notes)
         # The contract first, so a malformed candidate is dropped with the
@@ -938,7 +1009,7 @@ async def advise(
 
     # Capped at the schema's twelve. More notes than that would fail the final
     # validation and throw away a good reply over its own commentary.
-    payload["notes"] = (notes + [n for n in (payload.get("notes") or []) if n not in notes])[:12]
+    payload["notes"] = (notes + [n for n in payload["notes"] if n not in notes])[:12]
 
     try:
         return AdvisorRecommendation.model_validate(payload)
