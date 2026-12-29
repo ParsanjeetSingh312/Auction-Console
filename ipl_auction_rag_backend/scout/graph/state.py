@@ -178,6 +178,9 @@ class ScoutOutput(BaseModel):
     #: indistinguishable answers otherwise.
     research_context: str | None = None
     notes: list[str] = Field(default_factory=list)
+    #: The part of `notes` a user should always see: a condition in the question
+    #: that could not be checked, or an answer written without the AI.
+    notices: list[str] = Field(default_factory=list)
     refresh_cycles: int = Field(default=0, ge=0, le=5)
     elapsed_seconds: float = Field(default=0.0, ge=0)
 
@@ -215,6 +218,8 @@ class ScoutState(TypedDict, total=False):
 
     # --- supervisor ---
     constraints: Constraints
+    #: Conditions in the question that no filter could check, as shown to the user.
+    notices: list[str]
 
     #: The conversation so far, as OpenAI-shape messages, oldest first, and the
     #: compacted summary of anything older. Read from scout/memory.py at the

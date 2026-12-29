@@ -1,6 +1,6 @@
 # SCOUT hardening — file-by-file implementation plan
 
-**Date:** 2026-12-28 · **Phase:** Performance Enhancing · **Status:** stage 1 built on 2026-12-28, stage 2 on 2026-12-29; stages 3–6 to do
+**Date:** 2026-12-28 · **Phase:** Performance Enhancing · **Status:** stage 1 built on 2026-12-28, stages 2 and 3 on 2026-12-29; stages 4–6 to do
 **Goal:** SCOUT is safe to expose publicly, gives answers whose figures can be traced to our data, and keeps its data across deploys.
 **Deadline that matters:** IILMUN trial, 23–24 January 2027. Stages 1–4 should be finished before it.
 
@@ -134,7 +134,11 @@ Files: `auction/room.py`, `auction/rooms.py`, `auction/ws.py`, `api/scout_quota.
 
 Tests: `tests/test_scout_resilience.py`.
 
-## Stage 3 — Understand the question
+## Stage 3 — Understand the question (done)
+
+Measured on 131 questions (`evals/`), the same set for both: **58 fully right before, 131 after.** On 41 phrasings the parser had not seen, about 35 were right first time; the misses were fixed and added to the set.
+
+Beyond the list below: career runs, "top bowlers by wickets", "lowest economy" and "cheapest" are now understood. The pool has no batting position, so "finisher" and "opener" search batters and say so.
 
 **3.1 New `ipl_auction_rag_backend/scout/agents/constraint_parser.py`** (Q3)
 - Move the parser out of the 1,049-line `cricket_advisor.py`; keep the old import working.

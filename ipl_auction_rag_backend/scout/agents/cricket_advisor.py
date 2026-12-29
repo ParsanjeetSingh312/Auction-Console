@@ -14,11 +14,8 @@ clamped against that ceiling in code before the recommendation is built, and
 the clamp is reported. `AdvisorRecommendation` then validates the same rule a
 second time, so an unclamped number cannot reach a user even by mistake.
 
-**Constraints are parsed by rule first, and by model only if that fails.**
-"All-Rounder under 15 Cr with a strike rate above 140" is a regex problem, not
-a reasoning problem. Doing it deterministically costs nothing, cannot
-hallucinate a filter the user did not ask for, and -- on a free tier of twenty
-requests a day -- leaves the quota for the part that actually needs a model.
+**Constraints are parsed by rule** (scout/agents/constraint_parser.py), which costs
+no model call and cannot invent a filter.
 
 **Hermes gets first refusal, and is never required.** The advisor asks for it
 by name through `prefer="hermes"`. If the teammate's machine is asleep the call
@@ -38,6 +35,7 @@ import time
 from typing import Any
 
 from config.settings import get_settings
+from scout.agents.constraint_parser import named_players, parse_constraints  # noqa: F401 - re-exported
 from scout.graph.state import RetrievedRef, ScoutState, seconds_left
 from scout.schemas.queries import (
     AdvisorQuery,
@@ -47,284 +45,11 @@ from scout.schemas.queries import (
     Constraints,
     Engine,
     TeamContext,
-    crore_to_lakh,
     money_lakh,
 )
 from scout.tools.search_engine import RetrievalResult, retrieve_for
 
 logger = logging.getLogger(__name__)
-
-#: Role words as they actually appear in questions, mapped to the four values
-#: `players.role` holds. Ordered longest-first so "wicket keeper" is not eaten
-#: by a "keeper" rule that fires on the second word.
-_ROLE_WORDS: tuple[tuple[str, str], ...] = (
-    ("all-rounder", "All-Rounder"), ("all rounder", "All-Rounder"),
-    ("allrounder", "All-Rounder"), ("all-round", "All-Rounder"),
-    ("wicket keeper", "Wicket Keeper"), ("wicket-keeper", "Wicket Keeper"),
-    ("wicketkeeper", "Wicket Keeper"), ("keeper", "Wicket Keeper"),
-    ("bowler", "Bowler"), ("bowling", "Bowler"),
-    ("batter", "Batter"), ("batsman", "Batter"), ("batting", "Batter"),
-    ("anchor", "Batter"), ("finisher", "Batter"), ("opener", "Batter"),
-)
-
-_NUM = r"(\d+(?:\.\d+)?)"
-
-#: Who a player is being measured AGAINST: "against fast bowlers", "vs spin",
-#: "facing pace", "to left-handers". Everything this matches is about the
-#: opposition, so it is cut out of the text before the role is read -- it was
-#: "bowlers" in "a batter ... against fast bowlers" that made the old parser
-#: answer role=Bowler, because it tested its word list in a fixed order
-#: (bowler before batter) rather than reading the question.
-_OPPOSITION = re.compile(
-    r"\b(?:against|vs\.?|versus|facing|v)\s+(?:the\s+)?"
-    r"(?P<who>(?:(?:left|right)[- ]arm\s+)?"
-    r"(?:fast|pace|pacers?|seam(?:ers?)?|quicks?|spin(?:ners?)?|leg[- ]?spin(?:ners?)?|"
-    r"off[- ]?spin(?:ners?)?|wrist[- ]?spin(?:ners?)?|finger[- ]?spin(?:ners?)?)"
-    r"(?:\s+(?:bowl(?:ers?|ing)|attacks?))?"
-    r"|(?:left|right)[- ]hand(?:ed|ers)?(?:\s+(?:batters?|batsmen|batting))?)"
-)
-
-#: Phases of an innings people ask about, which the pool has no split for.
-_UNSUPPORTED_PHASES = re.compile(r"\b(death overs?|at the death|powerplay|middle overs|slog overs)\b")
-
-
-#: "statistics of", "stats for", "profile of", "career record of", "tell me
-#: about": a question about particular players rather than a search.
-_PROFILE = re.compile(
-    r"\b(statistics|stats|profile|career record|record|numbers|figures)\s+(of|for|on)\b"
-    r"|\btell me (all )?about\b"
-)
-
-
-def _pool_names() -> list[tuple[int, str]]:
-    from db import get_player_db
-
-    rows = get_player_db().execute_query("SELECT id, player_name FROM players")
-    return [(int(r["id"]), str(r["player_name"])) for r in rows]
-
-
-def named_players(question: str, *, surname_needs_capital: bool = False) -> list[tuple[int, str]]:
-    """
-    Pool players the question names, in the order they appear.
-
-    Full names first; a surname alone counts only when one pool player has it.
-    With `surname_needs_capital`, a bare surname must also be written with a
-    capital letter -- "Head" the batter, not "head to head".
-    """
-    try:
-        pool = _pool_names()
-    except Exception:  # noqa: BLE001 - no pool, no names
-        return []
-    text = question.lower()
-
-    found: list[tuple[int, str, int]] = []
-    for pid, name in sorted(pool, key=lambda p: -len(p[1])):
-        hit = re.search(rf"\b{re.escape(name.lower())}\b", text)
-        if hit and pid not in {f[0] for f in found}:
-            found.append((pid, name, hit.start()))
-    if not found:
-        surnames: dict[str, list[tuple[int, str]]] = {}
-        for pid, name in pool:
-            parts = name.split()
-            if len(parts) > 1 and len(parts[-1]) >= 4:
-                surnames.setdefault(parts[-1].lower(), []).append((pid, name))
-        for surname, owners in surnames.items():
-            if len(owners) != 1:
-                continue
-            flags = 0 if surname_needs_capital else re.IGNORECASE
-            pattern = rf"\b{re.escape(surname.capitalize() if surname_needs_capital else surname)}\b"
-            hit = re.search(pattern, question if surname_needs_capital else text, flags)
-            if hit:
-                found.append((*owners[0], hit.start()))
-    found.sort(key=lambda f: f[2])
-    return [(pid, name) for pid, name, _ in found[:5]]
-
-
-def profile_constraints(question: str) -> tuple[Constraints, list[str]] | None:
-    """
-    The players a profile question names, as the only filter -- or None.
-
-    A player card's "Ask Scout" asks "Give me the statistics of Virat Kohli
-    (batter, Indian, capped) ... against a base price of 2 Cr". Read as a
-    search, that became role=Batter, capped, Indian, base price 2 Cr and came
-    back with five similar batters, Kohli third. A profile question is about
-    the named player, so the name is the filter and the description is not.
-    """
-    if not _PROFILE.search(question.lower()):
-        return None
-    found = named_players(question)
-    if not found:
-        return None
-    return _profile_of(found)
-
-
-def _profile_of(found: list[tuple[int, str]]) -> tuple[Constraints, list[str]]:
-    return (
-        Constraints(player_ids=[pid for pid, _ in found], limit=len(found)),
-        [f"profile of {name}" for _, name in found],
-    )
-
-
-#: Constraint fields that make a question a search however many names it has:
-#: "batters like Kohli under 5 Cr" is a search with a reference player in it.
-_SEARCH_FIELDS = frozenset(Constraints.model_fields) - {
-    "role", "cap_status", "overseas", "limit", "exclude_player_ids", "player_ids",
-}
-
-
-def parse_constraints(question: str) -> tuple[Constraints, list[str]]:
-    """
-    A question turned into filters, by rule.
-
-    Returns the constraints and a list of what was recognised, which is what
-    lets a user see that "under 15 Cr" became 1,500 lakh rather than 15.
-
-    Two passes, in this order:
-
-    1. **The opposition is read and removed.** "Against fast bowlers" says what
-       kind of split a strike rate is measured on; it says nothing about the
-       role of the player being asked for. Taken out first, so it can neither
-       set the role nor be mistaken for one.
-    2. **The role is the earliest role word left in the question**, not the
-       first one in `_ROLE_WORDS`. People name what they want first ("a batter
-       who ..."), and the list order was an implementation detail that decided
-       the answer whenever a question mentioned two roles.
-
-    Each call starts from nothing. No constraint survives from a previous
-    question -- the graph's supervisor clears the stored copy every turn, and
-    this function holds no state of its own.
-    """
-    profile = profile_constraints(question)
-    if profile is not None:
-        return profile
-
-    text = question.lower()
-    found: list[str] = []
-    fields: dict[str, Any] = {}
-    #: Where each stat filter's label sits in `found`, so a split can relabel it.
-    label_at: dict[str, int] = {}
-
-    # --- pass 1: who the player is measured against ---------------------
-    versus: str | None = None  # "fast" | "spin" | "lhb" | "rhb"
-    opposition = _OPPOSITION.search(text)
-    if opposition:
-        who = opposition.group("who")
-        if "hand" in who:
-            versus = "lhb" if who.startswith("left") else "rhb"
-        elif "spin" in who:
-            versus = "spin"
-        else:
-            versus = "fast"
-        text = _OPPOSITION.sub(" ", text)
-    role_text = text
-
-    # --- pass 2: the role, by position --------------------------------------
-    earliest: tuple[int, str] | None = None
-    for word, role in _ROLE_WORDS:
-        at = role_text.find(word)
-        if at >= 0 and (earliest is None or at < earliest[0]):
-            earliest = (at, role)
-    if earliest:
-        fields["role"] = earliest[1]
-        found.append(f"role={earliest[1]}")
-
-    # Crore before lakh: "15 cr" must not be read as the bare number 15.
-    crore = re.search(rf"(?:under|below|less than|upto|up to|max)\s*(?:rs\.?\s*)?{_NUM}\s*(?:cr|crore)", text)
-    lakh = re.search(rf"(?:under|below|less than|upto|up to|max)\s*(?:rs\.?\s*)?{_NUM}\s*(?:l|lakh|lakhs)", text)
-    if crore:
-        fields["max_price_lakh"] = crore_to_lakh(float(crore.group(1)))
-        found.append(f"max_price={money_lakh(fields['max_price_lakh'])}")
-    elif lakh:
-        fields["max_price_lakh"] = int(float(lakh.group(1)))
-        found.append(f"max_price={money_lakh(fields['max_price_lakh'])}")
-
-    above_crore = re.search(rf"(?:above|over|more than|at least)\s*(?:rs\.?\s*)?{_NUM}\s*(?:cr|crore)", text)
-    if above_crore:
-        fields["min_price_lakh"] = crore_to_lakh(float(above_crore.group(1)))
-        found.append(f"min_price={money_lakh(fields['min_price_lakh'])}")
-
-    for pattern, key, label in (
-        (rf"(?:strike rate|sr)\s*(?:of\s*)?(?:above|over|>|greater than|at least)?\s*{_NUM}", "min_bat_sr", "strike rate"),
-        (rf"(?:batting average|bat avg|average)\s*(?:of\s*)?(?:above|over|>|at least)?\s*{_NUM}", "min_bat_avg", "batting average"),
-        (rf"(?:economy|econ)\s*(?:of\s*)?(?:under|below|<|less than|at most)?\s*{_NUM}", "max_economy", "economy"),
-        (rf"rating\s*(?:of\s*)?(?:above|over|>|at least)?\s*{_NUM}", "min_rating", "rating"),
-        (rf"{_NUM}\s*\+?\s*rating", "min_rating", "rating"),
-        (rf"(?:at least|above|over|more than)\s*{_NUM}\s*wickets", "min_wickets", "wickets"),
-        (rf"(?:at least|above|over|more than)\s*{_NUM}\s*matches", "min_matches", "matches"),
-    ):
-        if key in fields:
-            continue
-        match = re.search(pattern, text)
-        if match:
-            fields[key] = float(match.group(1))
-            label_at[key] = len(found)
-            found.append(f"{label}{'<=' if key.startswith('max') else '>='}{match.group(1)}")
-
-    # --- splits: move a figure onto the split it was asked about -----------
-    # Moved, not copied. Keeping the career filter as well would demand both
-    # numbers, which is the bug this exists to fix: a batter brutal against
-    # pace and ordinary against spin has a modest career strike rate.
-    def _move(old_key: str, new_key: str, label: str) -> None:
-        value = fields.pop(old_key)
-        fields[new_key] = value
-        op = "<=" if new_key.startswith("max") else ">="
-        found[label_at.pop(old_key)] = f"{label}{op}{value:g}"
-
-    if versus in ("fast", "spin") and "min_bat_sr" in fields:
-        _move("min_bat_sr", f"min_sr_vs_{versus}", f"strike rate vs {'pace' if versus == 'fast' else 'spin'}")
-    if versus in ("lhb", "rhb") and "max_economy" in fields:
-        _move("max_economy", f"max_econ_vs_{versus}",
-              f"economy vs {'left' if versus == 'lhb' else 'right'}-handers")
-
-    boundary = re.search(
-        rf"boundar(?:y|ies)\s*(?:percentage|%|pct|percent)\s*(?:of\s*)?(?:above|over|>|at least)?\s*{_NUM}",
-        text,
-    )
-    if boundary and versus in ("fast", "spin"):
-        key = f"min_boundary_pct_{versus}"
-        fields[key] = float(boundary.group(1))
-        found.append(f"boundary % vs {'pace' if versus == 'fast' else 'spin'}>={boundary.group(1)}")
-
-    if versus and not any(k.startswith(("min_sr_vs", "max_econ_vs", "min_boundary_pct")) for k in fields):
-        # The opposition was named but no figure was tied to it ("scores
-        # quickly against pace"). Said, rather than silently ignored.
-        found.append(f"measured against {'pace' if versus == 'fast' else 'spin' if versus == 'spin' else 'left-handers' if versus == 'lhb' else 'right-handers'} (no figure given, so no split filter)")
-
-    phase = _UNSUPPORTED_PHASES.search(text)
-    if phase and any(k in fields for k in ("min_bat_sr", "max_economy", "min_bat_avg")):
-        # The pool holds no phase-of-innings splits. The career figure is the
-        # closest thing it has, and the user is told that is what was used.
-        found.append(f"no '{phase.group(1)}' split in the pool, so the career figure was used")
-
-    if re.search(r"\boverseas\b|\bforeign\b", text):
-        fields["overseas"] = True
-        found.append("overseas only")
-    elif re.search(r"\bindian\b|\bdomestic\b|\blocal\b", text):
-        fields["overseas"] = False
-        found.append("Indian only")
-
-    if "uncapped" in text:
-        fields["cap_status"] = "UNCAPPED"
-        found.append("uncapped")
-    elif "capped" in text:
-        fields["cap_status"] = "CAPPED"
-        found.append("capped")
-
-    # A question that names players and sets no figure is about those players:
-    # "how good is Bumrah against left-handers", "compare Gill and Jaiswal".
-    # Without this only "stats of ..." phrasing reached the named player, and
-    # everything else was read as a search for players *like* him.
-    if not (set(fields) & _SEARCH_FIELDS):
-        named = named_players(question, surname_needs_capital=True)
-        if named:
-            return _profile_of(named)
-
-    try:
-        return Constraints(**fields), found
-    except Exception as exc:  # noqa: BLE001 - a bound or the price window rejected it
-        logger.info("rule-parsed constraints were invalid (%s); ignoring them", exc)
-        return Constraints(), []
-
 
 # ---------------------------------------------------------------------------
 # Reasoning
@@ -647,6 +372,10 @@ def no_match_recommendation(query: AdvisorQuery, notes: list[str]) -> AdvisorRec
     )
 
 
+#: How many cards the model writes at most. A longer list outgrows its reply
+#: limit and arrives cut short; the rest are filled in from the data.
+MODEL_CARDS = 6
+
 #: The keys a model may put on a candidate and on the reply. Anything else is a
 #: hallucinated key: stripped before validation and reported in the notes, so
 #: it never reaches the console and never silently changes meaning later.
@@ -844,8 +573,13 @@ async def advise(
     )
 
     prompt = (
-        f"{knowledge_block}{_context_block(retrieval.refs, query.team, wanted=query.constraints.limit)}\n\n"
-        f"QUESTION: {query.question}\n\n"
+        f"{knowledge_block}{_context_block(retrieval.refs, query.team, wanted=min(query.constraints.limit, MODEL_CARDS))}\n\n"
+        + (
+            "NOT CHECKED: " + " ".join(query.unchecked) + " Do not say that any "
+            "candidate meets these conditions unless the figures above show it.\n\n"
+            if query.unchecked else ""
+        )
+        + f"QUESTION: {query.question}\n\n"
         f"Reply with JSON matching this schema:\n"
         f"{json.dumps(AdvisorRecommendation.model_json_schema())}"
     )
@@ -971,8 +705,7 @@ async def advise(
         if missing and room:
             filler = _deterministic(
                 query, RetrievalResult(refs=missing[:room]), [],
-                why="The model's reply left this player out, so this card is the data match, "
-                    "not a written assessment.",
+                why="This card is the data match, not a written assessment.",
             ).candidates
             kept.extend(filler)
             notes.append(
@@ -1062,6 +795,7 @@ async def cricket_advisor_node(state: ScoutState) -> dict:
         constraints=constraints,
         team=team,
         on_block_player_id=state.get("on_block_player_id"),
+        unchecked=(state.get("notices") or [])[:12],
     )
 
     recommendation = await advise(

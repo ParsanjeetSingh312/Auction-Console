@@ -1,0 +1,131 @@
+{"id": "who-01", "topic": "who", "question": "Show me overseas batters", "intent": "advise", "filters": {"role": "Batter", "overseas": true}}
+{"id": "who-02", "topic": "who", "question": "non-overseas batters", "intent": "advise", "filters": {"role": "Batter", "overseas": false}}
+{"id": "who-03", "topic": "who", "question": "Indian wicketkeepers", "intent": "advise", "filters": {"role": "Wicket Keeper", "overseas": false}}
+{"id": "who-04", "topic": "who", "question": "uncapped Indian bowlers", "intent": "advise", "filters": {"role": "Bowler", "overseas": false, "cap_status": "UNCAPPED"}}
+{"id": "who-05", "topic": "who", "question": "not capped keepers", "intent": "advise", "filters": {"role": "Wicket Keeper", "cap_status": "UNCAPPED"}}
+{"id": "who-06", "topic": "who", "question": "capped foreign all-rounders", "intent": "advise", "filters": {"role": "All-Rounder", "overseas": true, "cap_status": "CAPPED"}}
+{"id": "who-07", "topic": "who", "question": "batters who are not overseas", "intent": "advise", "filters": {"role": "Batter", "overseas": false}}
+{"id": "who-08", "topic": "who", "question": "non-Indian bowlers", "intent": "advise", "filters": {"role": "Bowler", "overseas": true}}
+{"id": "who-09", "topic": "who", "question": "bowlers who aren't uncapped", "intent": "advise", "filters": {"role": "Bowler", "cap_status": "CAPPED"}}
+{"id": "who-10", "topic": "who", "question": "domestic all rounders", "intent": "advise", "filters": {"role": "All-Rounder", "overseas": false}}
+{"id": "who-11", "topic": "who", "question": "keepers excluding overseas players", "intent": "advise", "filters": {"role": "Wicket Keeper", "overseas": false}}
+{"id": "who-12", "topic": "who", "question": "spinners from overseas", "intent": "advise", "filters": {"role": "Bowler", "overseas": true}, "reports_unused": true}
+{"id": "price-01", "topic": "price", "question": "all-rounder under 15 Cr", "intent": "advise", "filters": {"role": "All-Rounder", "max_price_lakh": 1500}}
+{"id": "price-02", "topic": "price", "question": "bowlers between 2 and 5 cr", "intent": "advise", "filters": {"role": "Bowler", "min_price_lakh": 200, "max_price_lakh": 500}}
+{"id": "price-03", "topic": "price", "question": "keepers from 50 lakh to 2 crore", "intent": "advise", "filters": {"role": "Wicket Keeper", "min_price_lakh": 50, "max_price_lakh": 200}}
+{"id": "price-04", "topic": "price", "question": "batters above 1 Cr", "intent": "advise", "filters": {"role": "Batter", "min_price_lakh": 100}}
+{"id": "price-05", "topic": "price", "question": "batters with a base price of at least 75 lakh", "intent": "advise", "filters": {"role": "Batter", "min_price_lakh": 75}}
+{"id": "price-06", "topic": "price", "question": "a bowler for less than 50 lakh", "intent": "advise", "filters": {"role": "Bowler", "max_price_lakh": 50}}
+{"id": "price-07", "topic": "price", "question": "uncapped batters within 30 lakhs", "intent": "advise", "filters": {"role": "Batter", "cap_status": "UNCAPPED", "max_price_lakh": 30}}
+{"id": "price-08", "topic": "price", "question": "all-rounders costing no more than 2 crore", "intent": "advise", "filters": {"role": "All-Rounder", "max_price_lakh": 200}}
+{"id": "price-09", "topic": "price", "question": "keepers ≤ 2 Cr", "intent": "advise", "filters": {"role": "Wicket Keeper", "max_price_lakh": 200}}
+{"id": "price-10", "topic": "price", "question": "batters 1-2 Cr", "intent": "advise", "filters": {"role": "Batter", "min_price_lakh": 100, "max_price_lakh": 200}}
+{"id": "price-11", "topic": "price", "question": "overseas bowlers up to 1.5 cr", "intent": "advise", "filters": {"role": "Bowler", "overseas": true, "max_price_lakh": 150}}
+{"id": "price-12", "topic": "price", "question": "bowlers not above 1 Cr", "intent": "advise", "filters": {"role": "Bowler", "max_price_lakh": 100}}
+{"id": "batting-01", "topic": "batting", "question": "batters with strike rate above 150", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 150}}
+{"id": "batting-02", "topic": "batting", "question": "batters with a strike rate below 120", "intent": "advise", "filters": {"role": "Batter", "max_bat_sr": 120}}
+{"id": "batting-03", "topic": "batting", "question": "150+ strike rate all-rounders", "intent": "advise", "filters": {"role": "All-Rounder", "min_bat_sr": 150}}
+{"id": "batting-04", "topic": "batting", "question": "keepers striking at 140 or more", "intent": "advise", "filters": {"role": "Wicket Keeper", "min_bat_sr": 140}}
+{"id": "batting-05", "topic": "batting", "question": "batters with SR > 145 and average over 30", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 145, "min_bat_avg": 30}}
+{"id": "batting-06", "topic": "batting", "question": "batters with a batting average of at least 35", "intent": "advise", "filters": {"role": "Batter", "min_bat_avg": 35}}
+{"id": "batting-07", "topic": "batting", "question": "strike rate between 130 and 150 batters", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 130, "max_bat_sr": 150}}
+{"id": "batting-08", "topic": "batting", "question": "batters averaging 40+", "intent": "advise", "filters": {"role": "Batter", "min_bat_avg": 40}}
+{"id": "batting-09", "topic": "batting", "question": "keepers with SR under 130", "intent": "advise", "filters": {"role": "Wicket Keeper", "max_bat_sr": 130}}
+{"id": "batting-10", "topic": "batting", "question": "batters whose strike rate is 160 or higher", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 160}}
+{"id": "batting-11", "topic": "batting", "question": "all-rounders with a strike rate of 140", "intent": "advise", "filters": {"role": "All-Rounder", "min_bat_sr": 140}}
+{"id": "batting-12", "topic": "batting", "question": "batters with strike rate not below 140", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 140}}
+{"id": "batting-13", "topic": "batting", "question": "batters with strike rate >= 145 under 2 Cr", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 145, "max_price_lakh": 200}}
+{"id": "batting-14", "topic": "batting", "question": "Indian batters with rating above 9", "intent": "advise", "filters": {"role": "Batter", "overseas": false, "min_rating": 9}}
+{"id": "bowling-01", "topic": "bowling", "question": "bowlers with a bowling average of 25", "intent": "advise", "filters": {"role": "Bowler", "max_bowl_avg": 25}}
+{"id": "bowling-02", "topic": "bowling", "question": "bowlers with economy under 8", "intent": "advise", "filters": {"role": "Bowler", "max_economy": 8}}
+{"id": "bowling-03", "topic": "bowling", "question": "bowlers with economy above 9", "intent": "advise", "filters": {"role": "Bowler", "min_economy": 9}}
+{"id": "bowling-04", "topic": "bowling", "question": "bowlers averaging under 25", "intent": "advise", "filters": {"role": "Bowler", "max_bowl_avg": 25}}
+{"id": "bowling-05", "topic": "bowling", "question": "bowlers with more than 100 wickets", "intent": "advise", "filters": {"role": "Bowler", "min_wickets": 100}}
+{"id": "bowling-06", "topic": "bowling", "question": "bowlers with 50+ wickets and economy below 8.5", "intent": "advise", "filters": {"role": "Bowler", "min_wickets": 50, "max_economy": 8.5}}
+{"id": "bowling-07", "topic": "bowling", "question": "all-rounders with bowling average below 30", "intent": "advise", "filters": {"role": "All-Rounder", "max_bowl_avg": 30}}
+{"id": "bowling-08", "topic": "bowling", "question": "an economy of 7.5 or better, bowlers", "intent": "advise", "filters": {"role": "Bowler", "max_economy": 7.5}}
+{"id": "bowling-09", "topic": "bowling", "question": "overseas bowlers with economy less than 8 and at least 20 matches", "intent": "advise", "filters": {"role": "Bowler", "overseas": true, "max_economy": 8, "min_matches": 20}}
+{"id": "bowling-10", "topic": "bowling", "question": "bowlers with economy between 7 and 8", "intent": "advise", "filters": {"role": "Bowler", "min_economy": 7, "max_economy": 8}}
+{"id": "bowling-11", "topic": "bowling", "question": "bowlers with 100 plus matches", "intent": "advise", "filters": {"role": "Bowler", "min_matches": 100}}
+{"id": "bowling-12", "topic": "bowling", "question": "sub-8 economy bowlers", "intent": "advise", "filters": {"role": "Bowler", "max_economy": 8}}
+{"id": "splits-01", "topic": "splits", "question": "Batter with strike rate above 180 against fast bowlers", "intent": "advise", "filters": {"role": "Batter", "min_sr_vs_fast": 180}}
+{"id": "splits-02", "topic": "splits", "question": "an opener with SR over 150 vs spin", "intent": "advise", "filters": {"role": "Batter", "min_sr_vs_spin": 150}, "reports_unused": true}
+{"id": "splits-03", "topic": "splits", "question": "bowler with economy under 8 against left-handed batters", "intent": "advise", "filters": {"role": "Bowler", "max_econ_vs_lhb": 8}}
+{"id": "splits-04", "topic": "splits", "question": "bowlers with economy below 8.5 vs right-handers", "intent": "advise", "filters": {"role": "Bowler", "max_econ_vs_rhb": 8.5}}
+{"id": "splits-05", "topic": "splits", "question": "batters with boundary percentage above 20 against spin", "intent": "advise", "filters": {"role": "Batter", "min_boundary_pct_spin": 20}}
+{"id": "splits-06", "topic": "splits", "question": "keepers with 150+ strike rate against pace", "intent": "advise", "filters": {"role": "Wicket Keeper", "min_sr_vs_fast": 150}}
+{"id": "count-01", "topic": "count", "question": "top 3 all-rounders", "intent": "advise", "filters": {"role": "All-Rounder"}, "limit": 3}
+{"id": "count-02", "topic": "count", "question": "best 5 overseas batters", "intent": "advise", "filters": {"role": "Batter", "overseas": true}, "limit": 5}
+{"id": "count-03", "topic": "count", "question": "give me two keepers under 2 Cr", "intent": "advise", "filters": {"role": "Wicket Keeper", "max_price_lakh": 200}, "limit": 2}
+{"id": "count-04", "topic": "count", "question": "top ten bowlers by wickets", "intent": "advise", "filters": {"role": "Bowler", "sort_by": "wickets"}, "limit": 10}
+{"id": "count-05", "topic": "count", "question": "who are the 4 best Indian bowlers", "intent": "advise", "filters": {"role": "Bowler", "overseas": false}, "limit": 4}
+{"id": "count-06", "topic": "count", "question": "list 8 uncapped batters", "intent": "advise", "filters": {"role": "Batter", "cap_status": "UNCAPPED"}, "limit": 8}
+{"id": "count-07", "topic": "count", "question": "top 3 batters with SR above 150", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 150}, "limit": 3}
+{"id": "unused-01", "topic": "unused", "question": "left-arm spinners under 1 Cr", "intent": "advise", "filters": {"role": "Bowler", "max_price_lakh": 100}, "reports_unused": true}
+{"id": "unused-02", "topic": "unused", "question": "left-handed batters", "intent": "advise", "filters": {"role": "Batter"}, "reports_unused": true}
+{"id": "unused-03", "topic": "unused", "question": "death overs bowler with economy under 9", "intent": "advise", "filters": {"role": "Bowler", "max_economy": 9}, "reports_unused": true}
+{"id": "unused-04", "topic": "unused", "question": "Find me a finisher under 10 Cr with a strike rate above 150", "intent": "advise", "filters": {"role": "Batter", "max_price_lakh": 1000, "min_bat_sr": 150}, "reports_unused": true}
+{"id": "unused-05", "topic": "unused", "question": "batters under 25 years old", "intent": "advise", "filters": {"role": "Batter"}, "reports_unused": true}
+{"id": "unused-06", "topic": "unused", "question": "openers with average above 35", "intent": "advise", "filters": {"role": "Batter", "min_bat_avg": 35}, "reports_unused": true}
+{"id": "batting-15", "topic": "batting", "question": "batters with more than 2000 runs", "intent": "advise", "filters": {"role": "Batter", "min_runs": 2000}}
+{"id": "unused-07", "topic": "unused", "question": "leg spinner with 50 wickets", "intent": "advise", "filters": {"role": "Bowler", "min_wickets": 50}, "reports_unused": true}
+{"id": "unused-08", "topic": "unused", "question": "batters with 100 sixes", "intent": "advise", "filters": {"role": "Batter"}, "reports_unused": true}
+{"id": "open-01", "topic": "open", "question": "who suits a spin-heavy pitch?", "intent": "advise", "filters": {}}
+{"id": "open-02", "topic": "open", "question": "which players are undervalued?", "intent": "advise", "filters": {}}
+{"id": "open-03", "topic": "open", "question": "who won IPL 2025?", "intent": "advise", "filters": {}}
+{"id": "open-04", "topic": "open", "question": "best fitness among fast bowlers", "intent": "advise", "filters": {"role": "Bowler"}, "reports_unused": true}
+{"id": "open-05", "topic": "open", "question": "good replacement for a finisher", "intent": "advise", "filters": {"role": "Batter"}, "reports_unused": true}
+{"id": "open-06", "topic": "open", "question": "which franchise needs a wicketkeeper most?", "intent": "advise", "filters": {"role": "Wicket Keeper"}}
+{"id": "open-07", "topic": "open", "question": "find a like-for-like replacement for an overseas all-rounder under 5 Cr", "intent": "advise", "filters": {"role": "All-Rounder", "overseas": true, "max_price_lakh": 500}}
+{"id": "open-08", "topic": "open", "question": "find a replacement for Travis Head under 2 Cr", "intent": "advise", "filters": {"max_price_lakh": 200}}
+{"id": "unused-09", "topic": "unused", "question": "batters with the best form in the last 5 matches", "intent": "advise", "filters": {"role": "Batter"}, "reports_unused": true}
+{"id": "unused-10", "topic": "unused", "question": "bowlers with a strike rate below 18", "intent": "advise", "filters": {"role": "Bowler"}, "reports_unused": true}
+{"id": "bowling-13", "topic": "bowling", "question": "who has the most wickets?", "intent": "advise", "filters": {"sort_by": "wickets"}}
+{"id": "bowling-14", "topic": "bowling", "question": "who has the best bowling average under 25 among all-rounders", "intent": "advise", "filters": {"role": "All-Rounder", "max_bowl_avg": 25, "sort_by": "bowl_avg"}}
+{"id": "bowling-15", "topic": "bowling", "question": "lowest economy bowlers", "intent": "advise", "filters": {"role": "Bowler", "sort_by": "economy", "min_matches": 10}}
+{"id": "price-13", "topic": "price", "question": "cheapest overseas all-rounders", "intent": "advise", "filters": {"role": "All-Rounder", "overseas": true, "sort_by": "base_price"}}
+{"id": "unused-11", "topic": "unused", "question": "I need a death bowler, economy max 9, price upto 3cr", "intent": "advise", "filters": {"role": "Bowler", "max_economy": 9, "max_price_lakh": 300}, "reports_unused": true}
+{"id": "price-14", "topic": "price", "question": "I have 12.5 Cr left. Which batter should I buy?", "intent": "advise", "filters": {"role": "Batter", "max_price_lakh": 1250}}
+{"id": "batting-16", "topic": "batting", "question": "batsmen with an SR of over 140 and an average of over 30 for under 8 crores", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 140, "min_bat_avg": 30, "max_price_lakh": 800}}
+{"id": "price-15", "topic": "price", "question": "wicketkeepers with a base price of ₹2 Cr", "intent": "advise", "filters": {"role": "Wicket Keeper", "min_price_lakh": 200, "max_price_lakh": 200}}
+{"id": "unused-12", "topic": "unused", "question": "batters with a strike rate above 200 in IPL 2026", "intent": "advise", "filters": {"role": "Batter", "min_bat_sr": 200}, "reports_unused": true}
+{"id": "count-08", "topic": "count", "question": "which 3 bowlers have the most wickets?", "intent": "advise", "filters": {"role": "Bowler", "sort_by": "wickets"}, "limit": 3}
+{"id": "unused-13", "topic": "unused", "question": "left-handed opener under 1.5 crore with 130+ SR", "intent": "advise", "filters": {"role": "Batter", "max_price_lakh": 150, "min_bat_sr": 130}, "reports_unused": true}
+{"id": "bowling-16", "topic": "bowling", "question": "any all rounder with 30 wickets and 500 runs", "intent": "advise", "filters": {"role": "All-Rounder", "min_wickets": 30, "min_runs": 500}}
+{"id": "named-01", "topic": "named", "question": "Is 5 Cr too much for Rinku Singh?", "intent": "advise", "players": ["Rinku Singh"]}
+{"id": "named-02", "topic": "named", "question": "Who is the best batter between Kohli and Gill?", "intent": "advise", "players": ["Virat Kohli", "Shubman Gill"]}
+{"id": "open-09", "topic": "open", "question": "a 6th bowler for my team", "intent": "advise", "filters": {"role": "Bowler"}}
+{"id": "named-03", "topic": "named", "question": "Give me the statistics of Virat Kohli", "intent": "advise", "players": ["Virat Kohli"]}
+{"id": "named-04", "topic": "named", "question": "Tell me about Jasprit Bumrah", "intent": "advise", "players": ["Jasprit Bumrah"]}
+{"id": "named-05", "topic": "named", "question": "compare Shubman Gill and Yashasvi Jaiswal", "intent": "advise", "players": ["Shubman Gill", "Yashasvi Jaiswal"]}
+{"id": "named-06", "topic": "named", "question": "How good is Bumrah against left-handers?", "intent": "advise", "players": ["Jasprit Bumrah"]}
+{"id": "named-07", "topic": "named", "question": "Is Travis Head better than Virat Kohli against pace?", "intent": "advise", "players": ["Travis Head", "Virat Kohli"]}
+{"id": "named-08", "topic": "named", "question": "What is MS Dhoni's strike rate?", "intent": "advise", "players": ["MS Dhoni"]}
+{"id": "named-09", "topic": "named", "question": "should I bid on Rashid Khan?", "intent": "advise", "players": ["Rashid Khan"]}
+{"id": "named-10", "topic": "named", "question": "batters like Virat Kohli under 5 Cr", "intent": "advise", "filters": {"role": "Batter", "max_price_lakh": 500}}
+{"id": "followup-01", "topic": "followup", "question": "compare him with Shubman Gill", "intent": "advise", "after": ["Virat Kohli"], "players": ["Virat Kohli", "Shubman Gill"]}
+{"id": "followup-02", "topic": "followup", "question": "and his economy?", "intent": "advise", "after": ["Jasprit Bumrah"], "players": ["Jasprit Bumrah"]}
+{"id": "followup-03", "topic": "followup", "question": "what about against spin?", "intent": "advise", "after": ["Virat Kohli"], "players": ["Virat Kohli"]}
+{"id": "followup-04", "topic": "followup", "question": "is he better than Yashasvi Jaiswal?", "intent": "advise", "after": ["Shubman Gill"], "players": ["Shubman Gill", "Yashasvi Jaiswal"]}
+{"id": "followup-05", "topic": "followup", "question": "which of them is better against pace?", "intent": "advise", "after": ["Shubman Gill", "Yashasvi Jaiswal"], "players": ["Shubman Gill", "Yashasvi Jaiswal"]}
+{"id": "followup-06", "topic": "followup", "question": "the second one", "intent": "advise", "after": ["Shubman Gill", "Yashasvi Jaiswal"], "players": ["Yashasvi Jaiswal"]}
+{"id": "followup-07", "topic": "followup", "question": "how do they compare with Travis Head?", "intent": "advise", "after": ["Shubman Gill", "Yashasvi Jaiswal"], "players": ["Shubman Gill", "Yashasvi Jaiswal", "Travis Head"]}
+{"id": "followup-08", "topic": "followup", "question": "what about Rashid Khan?", "intent": "advise", "after": ["Jasprit Bumrah"], "players": ["Rashid Khan"]}
+{"id": "followup-09", "topic": "followup", "question": "tell me about Travis Head", "intent": "advise", "after": ["Virat Kohli"], "players": ["Travis Head"]}
+{"id": "followup-10", "topic": "followup", "question": "what about spin bowlers under 1 Cr?", "intent": "advise", "after": ["Virat Kohli"], "filters": {"role": "Bowler", "max_price_lakh": 100}, "reports_unused": true}
+{"id": "followup-11", "topic": "followup", "question": "show me overseas keepers instead", "intent": "advise", "after": ["Virat Kohli"], "filters": {"role": "Wicket Keeper", "overseas": true}}
+{"id": "followup-12", "topic": "followup", "question": "has he been injured?", "intent": "news", "after": ["Jasprit Bumrah"], "players": ["Jasprit Bumrah"]}
+{"id": "followup-13", "topic": "followup", "question": "was he traded with Travis Head?", "intent": "news", "after": ["Virat Kohli"], "players": ["Virat Kohli", "Travis Head"]}
+{"id": "followup-14", "topic": "followup", "question": "tell me about Travis Head and his record", "intent": "advise", "after": ["Virat Kohli"], "players": ["Travis Head"]}
+{"id": "followup-15", "topic": "followup", "question": "does he have a strike rate above 150?", "intent": "advise", "after": ["Virat Kohli"], "players": ["Virat Kohli"]}
+{"id": "followup-16", "topic": "followup", "question": "find me batters like him under 5 Cr", "intent": "advise", "after": ["Virat Kohli"], "filters": {"role": "Batter", "max_price_lakh": 500}}
+{"id": "news-01", "topic": "news", "question": "Arshdeep Singh has been traded to which team before IPL 2027?", "intent": "news", "players": ["Arshdeep Singh"]}
+{"id": "news-02", "topic": "news", "question": "which team does Virat Kohli play for?", "intent": "news", "players": ["Virat Kohli"]}
+{"id": "news-03", "topic": "news", "question": "is Jasprit Bumrah fit for the season?", "intent": "news", "players": ["Jasprit Bumrah"]}
+{"id": "news-04", "topic": "news", "question": "who replaced Travis Head?", "intent": "news", "players": ["Travis Head"]}
+{"id": "news-05", "topic": "news", "question": "any injury news on Rashid Khan?", "intent": "news", "players": ["Rashid Khan"]}
+{"id": "news-06", "topic": "news", "question": "who came in as the replacement for Travis Head?", "intent": "news", "players": ["Travis Head"]}
+{"id": "news-07", "topic": "news", "question": "latest trades before IPL 2027", "intent": "news"}
+{"id": "news-08", "topic": "news", "question": "who is injured right now?", "intent": "news"}
+{"id": "news-09", "topic": "news", "question": "was Shubman Gill retained?", "intent": "news", "players": ["Shubman Gill"]}
+{"id": "open-10", "topic": "open", "question": "can you refresh the data?", "intent": "advise", "filters": {}}

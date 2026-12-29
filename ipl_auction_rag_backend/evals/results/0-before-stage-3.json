@@ -1,0 +1,1189 @@
+{
+ "questions": 131,
+ "fully_right": 58,
+ "score": {
+  "routing": "126/131",
+  "filters": "47/100",
+  "matches": "53/96",
+  "admitted": "1/18",
+  "count": "1/8",
+  "players": "25/29"
+ },
+ "grounding": {
+  "cards": 430,
+  "real_kept": 430,
+  "invented": 430,
+  "borrowed": 430
+ },
+ "slowest_seconds": 5.31,
+ "failures": [
+  {
+   "id": "who-02",
+   "question": "non-overseas batters",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "overseas": true
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "who-05",
+   "question": "not capped keepers",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper",
+     "cap_status": "CAPPED"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "who-07",
+   "question": "batters who are not overseas",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "overseas": true
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "who-08",
+   "question": "non-Indian bowlers",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler",
+     "overseas": false
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "who-09",
+   "question": "bowlers who aren't uncapped",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler",
+     "cap_status": "UNCAPPED"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "who-11",
+   "question": "keepers excluding overseas players",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper",
+     "overseas": true
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "who-12",
+   "question": "spinners from overseas",
+   "missed": [
+    "filters",
+    "matches",
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "overseas": true
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-02",
+   "question": "bowlers between 2 and 5 cr",
+   "missed": [
+    "filters"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-03",
+   "question": "keepers from 50 lakh to 2 crore",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-05",
+   "question": "batters with a base price of at least 75 lakh",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-07",
+   "question": "uncapped batters within 30 lakhs",
+   "missed": [
+    "filters"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "cap_status": "UNCAPPED"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-08",
+   "question": "all-rounders costing no more than 2 crore",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "All-Rounder",
+     "min_price_lakh": 200
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-09",
+   "question": "keepers ≤ 2 Cr",
+   "missed": [
+    "filters"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-10",
+   "question": "batters 1-2 Cr",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-12",
+   "question": "bowlers not above 1 Cr",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler",
+     "min_price_lakh": 100
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-02",
+   "question": "batters with a strike rate below 120",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-03",
+   "question": "150+ strike rate all-rounders",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "All-Rounder"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-04",
+   "question": "keepers striking at 140 or more",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-07",
+   "question": "strike rate between 130 and 150 batters",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-08",
+   "question": "batters averaging 40+",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-09",
+   "question": "keepers with SR under 130",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-10",
+   "question": "batters whose strike rate is 160 or higher",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-12",
+   "question": "batters with strike rate not below 140",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-13",
+   "question": "batters with strike rate >= 145 under 2 Cr",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "max_price_lakh": 200
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-01",
+   "question": "bowlers with a bowling average of 25",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler",
+     "min_bat_avg": 25.0
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-03",
+   "question": "bowlers with economy above 9",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-04",
+   "question": "bowlers averaging under 25",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-06",
+   "question": "bowlers with 50+ wickets and economy below 8.5",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler",
+     "max_economy": 8.5
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-07",
+   "question": "all-rounders with bowling average below 30",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "All-Rounder"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-10",
+   "question": "bowlers with economy between 7 and 8",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-11",
+   "question": "bowlers with 100 plus matches",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-12",
+   "question": "sub-8 economy bowlers",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "splits-02",
+   "question": "an opener with SR over 150 vs spin",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "min_sr_vs_spin": 150.0
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "splits-06",
+   "question": "keepers with 150+ strike rate against pace",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "count-01",
+   "question": "top 3 all-rounders",
+   "missed": [
+    "count"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "All-Rounder"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "count-03",
+   "question": "give me two keepers under 2 Cr",
+   "missed": [
+    "count"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper",
+     "max_price_lakh": 200
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "count-04",
+   "question": "top ten bowlers by wickets",
+   "missed": [
+    "filters",
+    "count"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "count-05",
+   "question": "who are the 4 best Indian bowlers",
+   "missed": [
+    "count"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler",
+     "overseas": false
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "count-06",
+   "question": "list 8 uncapped batters",
+   "missed": [
+    "count"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "cap_status": "UNCAPPED"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "count-07",
+   "question": "top 3 batters with SR above 150",
+   "missed": [
+    "count"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "min_bat_sr": 150.0
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-01",
+   "question": "left-arm spinners under 1 Cr",
+   "missed": [
+    "filters",
+    "matches",
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "max_price_lakh": 100
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-02",
+   "question": "left-handed batters",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-04",
+   "question": "Find me a finisher under 10 Cr with a strike rate above 150",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "max_price_lakh": 1000,
+     "min_bat_sr": 150.0
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-05",
+   "question": "batters under 25 years old",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-06",
+   "question": "openers with average above 35",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "min_bat_avg": 35.0
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-15",
+   "question": "batters with more than 2000 runs",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-07",
+   "question": "leg spinner with 50 wickets",
+   "missed": [
+    "filters",
+    "matches",
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {},
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-08",
+   "question": "batters with 100 sixes",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "open-04",
+   "question": "best fitness among fast bowlers",
+   "missed": [
+    "routing",
+    "filters",
+    "matches",
+    "admitted"
+   ],
+   "got": {
+    "intent": "news",
+    "filters": {},
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "open-05",
+   "question": "good replacement for a finisher",
+   "missed": [
+    "routing",
+    "filters",
+    "matches",
+    "admitted"
+   ],
+   "got": {
+    "intent": "news",
+    "filters": {},
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "open-07",
+   "question": "find a like-for-like replacement for an overseas all-rounder under 5 Cr",
+   "missed": [
+    "routing",
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "news",
+    "filters": {},
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "open-08",
+   "question": "find a replacement for Travis Head under 2 Cr",
+   "missed": [
+    "routing",
+    "filters"
+   ],
+   "got": {
+    "intent": "news",
+    "filters": {},
+    "limit": 5,
+    "players": [
+     "Travis Head"
+    ]
+   }
+  },
+  {
+   "id": "unused-09",
+   "question": "batters with the best form in the last 5 matches",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-10",
+   "question": "bowlers with a strike rate below 18",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-13",
+   "question": "who has the most wickets?",
+   "missed": [
+    "filters"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {},
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-14",
+   "question": "who has the best bowling average under 25 among all-rounders",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-15",
+   "question": "lowest economy bowlers",
+   "missed": [
+    "filters"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-13",
+   "question": "cheapest overseas all-rounders",
+   "missed": [
+    "filters"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "All-Rounder",
+     "overseas": true
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-11",
+   "question": "I need a death bowler, economy max 9, price upto 3cr",
+   "missed": [
+    "filters",
+    "matches",
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler",
+     "max_price_lakh": 300
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-14",
+   "question": "I have 12.5 Cr left. Which batter should I buy?",
+   "missed": [
+    "filters"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "batting-16",
+   "question": "batsmen with an SR of over 140 and an average of over 30 for under 8 crores",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "max_price_lakh": 800,
+     "min_bat_sr": 140.0,
+     "min_bat_avg": 30.0
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "price-15",
+   "question": "wicketkeepers with a base price of ₹2 Cr",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Wicket Keeper"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-12",
+   "question": "batters with a strike rate above 200 in IPL 2026",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "min_bat_sr": 200.0
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "count-08",
+   "question": "which 3 bowlers have the most wickets?",
+   "missed": [
+    "filters",
+    "count"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "unused-13",
+   "question": "left-handed opener under 1.5 crore with 130+ SR",
+   "missed": [
+    "filters",
+    "matches",
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Batter",
+     "max_price_lakh": 150
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "bowling-16",
+   "question": "any all rounder with 30 wickets and 500 runs",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "All-Rounder"
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "followup-01",
+   "question": "compare him with Shubman Gill",
+   "missed": [
+    "players"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {},
+    "limit": 1,
+    "players": [
+     "Shubman Gill"
+    ]
+   }
+  },
+  {
+   "id": "followup-04",
+   "question": "is he better than Yashasvi Jaiswal?",
+   "missed": [
+    "players"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {},
+    "limit": 1,
+    "players": [
+     "Yashasvi Jaiswal"
+    ]
+   }
+  },
+  {
+   "id": "followup-07",
+   "question": "how do they compare with Travis Head?",
+   "missed": [
+    "players"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {},
+    "limit": 1,
+    "players": [
+     "Travis Head"
+    ]
+   }
+  },
+  {
+   "id": "followup-10",
+   "question": "what about spin bowlers under 1 Cr?",
+   "missed": [
+    "admitted"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {
+     "role": "Bowler",
+     "max_price_lakh": 100
+    },
+    "limit": 5,
+    "players": []
+   }
+  },
+  {
+   "id": "followup-13",
+   "question": "was he traded with Travis Head?",
+   "missed": [
+    "players"
+   ],
+   "got": {
+    "intent": "news",
+    "filters": {},
+    "limit": 5,
+    "players": [
+     "Travis Head"
+    ]
+   }
+  },
+  {
+   "id": "followup-16",
+   "question": "find me batters like him under 5 Cr",
+   "missed": [
+    "filters",
+    "matches"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {},
+    "limit": 1,
+    "players": [
+     "Virat Kohli"
+    ]
+   }
+  },
+  {
+   "id": "news-03",
+   "question": "is Jasprit Bumrah fit for the season?",
+   "missed": [
+    "routing"
+   ],
+   "got": {
+    "intent": "advise",
+    "filters": {},
+    "limit": 1,
+    "players": [
+     "Jasprit Bumrah"
+    ]
+   }
+  }
+ ]
+}

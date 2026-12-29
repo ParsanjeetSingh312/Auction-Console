@@ -424,6 +424,7 @@ _ANAPHORA = re.compile(
     r"the first one|the second one|the third one|the last one)\b",
     re.IGNORECASE,
 )
+_COMPARED = re.compile(r"\b(?:than|with|vs\.?|versus|to|like|over|and) (?:him|them|both)\b", re.IGNORECASE)
 _CONTINUATION = re.compile(
     r"^\s*(and|also|what about|how about|compare|vs\.?|versus|more on|tell me more|"
     r"why|is he|was he|does he|did he|can he|will he|has he)\b",
@@ -435,6 +436,25 @@ _ORDINAL = {"first": 0, "second": 1, "third": 2, "fourth": 3, "fifth": 4, "last"
 def points_back(question: str) -> bool:
     """True when the question uses a word that can only mean someone already named."""
     return bool(_ANAPHORA.search(question or ""))
+
+
+def points_past(question: str, named: list[str]) -> bool:
+    """
+    True when a question that names players also means someone named before it.
+
+    A pronoun ahead of the first name can only be an earlier player ("compare
+    him with Gill"), and so can one being compared ("is Gill better than
+    him?"). One that follows a name belongs to it ("Gill and his average").
+    """
+    text = question or ""
+    starts = [
+        hit.start() for name in named
+        if (hit := re.search(rf"\b{re.escape(name)}\b", text, re.IGNORECASE)
+            or re.search(rf"\b{re.escape(name.split()[-1])}\b", text, re.IGNORECASE))
+    ]
+    if not starts:
+        return False
+    return points_back(text[:min(starts)]) or bool(_COMPARED.search(text))
 
 
 def refers_back(question: str) -> bool:

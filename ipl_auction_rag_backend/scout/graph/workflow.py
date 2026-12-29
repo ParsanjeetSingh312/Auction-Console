@@ -50,8 +50,8 @@ from config.settings import get_settings
 from scout.agents.cricket_advisor import (
     cricket_advisor_node,
     no_match_recommendation,
-    parse_constraints,
 )
+from scout.agents.constraint_parser import is_search, named_players, parse_question
 from scout.agents.data_researcher import data_researcher_node
 from scout.agents.knowledge_context import knowledge_context_node
 from scout.graph.state import (
@@ -81,7 +81,7 @@ _REFRESH_REQUEST = re.compile(
 _STRONG_NEWS = re.compile(
     r"\b(trade[ds]?|trading|transferr?(?:ed|s)?|retain(?:ed|s)?|retention|releas(?:ed|es)|"
     r"injur(?:y|ed|ies)|ruled out|withdr[ae]wn?|withdrawal|pulled out|unavailab\w*|"
-    r"availability|replace(?:d|ment)|suspen(?:ded|sion)|banned|news|comeback|fitness)\b"
+    r"suspen(?:ded|sion)|banned|news|comeback)\b"
     r"|\bmiss(?:ed|es|ing)?\b.*\b(?:ipl|season|20\d\d)\b",
     re.IGNORECASE,
 )
@@ -89,7 +89,14 @@ _STRONG_NEWS = re.compile(
 #: "which team does Kohli play for" is news, "which team needs a keeper" is not.
 _WEAK_NEWS = re.compile(
     r"\b(?:which|what) (?:team|franchise)\b|\bplay(?:s|ing|ed)? for\b|\bjoin(?:ed|s|ing)?\b|"
-    r"\bsigned\b|\bmoved?\b|\bbought by\b|\bmiss(?:ed|es|ing)?\b|\bavailable\b|\bwhere is\b",
+    r"\bsigned\b|\bmoved?\b|\bbought by\b|\bmiss(?:ed|es|ing)?\b|\bavailab\w*|\bwhere is\b|"
+    r"\breplace[ds]?\b|\breplacements?\b|\bfitness\b|"
+    r"(?<!good )(?<!right )(?<!best )(?<!better )(?<!perfect )(?<!great )(?<!a )\bfit\b(?! into)",
+    re.IGNORECASE,
+)
+#: Asking for a stand-in, which is a player search whoever is being replaced.
+_WANTS_ONE = re.compile(
+    r"\b(?:find|suggest|recommend|need|want|good|best|cheap\w*|ideal|like[- ]for[- ]like|similar)\b.*\breplace",
     re.IGNORECASE,
 )
 
@@ -107,7 +114,9 @@ def classify_intent(question: str, *, about_a_player: bool = False) -> Intent:
     writes may start an ingest; that intent is only ever set by server code.
     """
     text = question or ""
-    if _STRONG_NEWS.search(text) or (about_a_player and _WEAK_NEWS.search(text)):
+    if _STRONG_NEWS.search(text):
+        return "news"
+    if about_a_player and _WEAK_NEWS.search(text) and not _WANTS_ONE.search(text):
         return "news"
     return "advise"
 
@@ -141,7 +150,6 @@ async def supervisor_node(state: ScoutState) -> dict:
     """
     from scout import memory as conversation
     from scout import news as news_ledger
-    from scout.agents.cricket_advisor import named_players
 
     settings = get_settings()
     question = state.get("question", "")
@@ -152,9 +160,15 @@ async def supervisor_node(state: ScoutState) -> dict:
     memory = await asyncio.to_thread(conversation.load, state.get("thread_id"), state.get("owner_id"))
     named = await asyncio.to_thread(named_players, question, surname_needs_capital=True)
     subjects = [{"id": pid, "name": name} for pid, name in named]
+    # "Compare him with Gill" is about both of them; "tell me about Gill and
+    # his average" is about Gill alone.
     carried: list[dict[str, Any]] = []
-    if not subjects:
+    if not subjects or conversation.points_past(question, [name for _, name in named]):
         carried = conversation.followup_players(question, memory)
+    if carried and subjects:
+        known = {p["id"] for p in carried}
+        carried = [*carried, *(s for s in subjects if s["id"] not in known)]
+        subjects = []
     outside_pool = news_ledger.names_in_question(question)
 
     # Intent next, because it decides the clock. A deliberate research turn
@@ -205,6 +219,7 @@ async def supervisor_node(state: ScoutState) -> dict:
         "engine_used": None,
         "refresh_cycles": 0,
         "subjects": [],
+        "notices": [],
     })
 
     if intent == "news":
@@ -213,21 +228,28 @@ async def supervisor_node(state: ScoutState) -> dict:
             notes.append("following up on " + ", ".join(p["name"] for p in carried))
 
     if intent == "advise":
-        # Parsed from THIS question only; `parse_constraints` holds no state.
-        constraints, recognised = parse_constraints(question)
+        # Parsed from THIS question only; the parser holds no state.
+        parsed = parse_question(question)
+        constraints, recognised, notices = parsed.constraints, parsed.understood, parsed.notices
 
         # A follow-up about someone already discussed: "and his economy?",
         # "what about against spin?". Taken only when the question either
         # points back in so many words or sets no filter of its own -- "what
-        # about spin bowlers?" is a new search, not a question about him.
-        if carried and (conversation.points_back(question) or constraints.is_empty()):
+        # about spin bowlers?" is a new search, not a question about him, and so
+        # is "batters like him under 5 Cr": a role with figures describes
+        # someone to find.
+        new_search = constraints.role is not None and is_search(constraints)
+        if carried and not new_search and (conversation.points_back(question) or constraints.is_empty()):
             constraints = Constraints(player_ids=[p["id"] for p in carried], limit=len(carried))
             recognised = [f"follow-up on {p['name']}" for p in carried]
             subjects = carried
+            notices = []
         elif constraints.player_ids and not subjects:
             subjects = [{"id": pid, "name": name} for pid, name in named]
 
         update["constraints"] = constraints
+        update["notices"] = notices
+        notes.extend(notices)
         notes.append("understood as: " + (", ".join(recognised) or "no filters, semantic only"))
 
         if constraints.is_empty() and not subjects and _REFRESH_REQUEST.search(question):
@@ -511,6 +533,7 @@ def output_from(final: ScoutState, elapsed_seconds: float) -> ScoutOutput:
         # well as in the accumulator, and a user reading the same sentence twice
         # assumes something ran twice.
         notes=list(dict.fromkeys(final.get("notes") or [])),
+        notices=list(final.get("notices") or []),
         refresh_cycles=final.get("refresh_cycles", 0),
         elapsed_seconds=round(elapsed_seconds, 2),
     )
