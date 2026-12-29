@@ -631,12 +631,23 @@ async def retrieve_for(
 
     async def _similar() -> list[RetrievedRef]:
         # Bounded: it needs the processor, which a training run may be using.
+        # And optional: the database still answers when the model or the index
+        # cannot be read.
         try:
             return await asyncio.wait_for(
                 asyncio.to_thread(semantic, question, n_results=semantic_results), semantic_timeout)
         except asyncio.TimeoutError:
-            result.notes.append("The similarity search took too long and was left out.")
+            why = "took too long"
+        except Exception as exc:  # noqa: BLE001 - see above
+            logger.error("similarity search failed: %s", exc)
+            why = "is unavailable"
+        result.notes.append(f"The similarity search {why}, so the player database answered alone.")
+        if filtered:
             return []
+        # An open question has no filters to fall back on: the best-rated
+        # players, as context for the advisor and not as matches.
+        rated, _, _ = await asyncio.to_thread(by_constraints, constraints)
+        return [r.model_copy(update={"scored_by": "vector"}) for r in rated]
 
     structured, semantic_refs, age = await asyncio.gather(
         asyncio.to_thread(by_constraints, constraints) if filtered else _none(),

@@ -253,6 +253,26 @@ def test_a_slow_search_comes_out_of_the_same_clock(monkeypatch):
     assert len(result.candidates) == 5, "the filter's players are still shown"
 
 
+@pytest.mark.parametrize("question,role", [("bowlers", "Bowler"), ("who suits a slow pitch?", None)])
+def test_scout_answers_without_its_search_model(monkeypatch, question, role):
+    """The model file cannot be read: the player database still answers."""
+    from scout.schemas.queries import Constraints
+    from scout.tools import search_engine
+
+    def missing(*a, **k):
+        raise OSError("no such model")
+
+    def down(*a, **k):
+        raise LLMError("down")
+
+    monkeypatch.setattr(search_engine, "semantic", missing)
+    monkeypatch.setattr(llm_provider, "complete", down)
+    result = asyncio.run(ca.advise(AdvisorQuery(question=question, constraints=Constraints(role=role))))
+    assert len(result.candidates) == 5
+    assert any("similarity search is unavailable" in n for n in result.notes)
+    assert not any("no such model" in n for n in result.notes)
+
+
 # ---------------------------------------------------------------------------
 # The search index
 # ---------------------------------------------------------------------------
