@@ -1,0 +1,20 @@
+{
+ "questions": 131,
+ "fully_right": 131,
+ "score": {
+  "routing": "131/131",
+  "filters": "100/100",
+  "matches": "96/96",
+  "admitted": "18/18",
+  "count": "8/8",
+  "players": "29/29"
+ },
+ "grounding": {
+  "cards": 465,
+  "real_kept": 465,
+  "invented": 0,
+  "borrowed": 1
+ },
+ "slowest_seconds": 4.3,
+ "failures": []
+}

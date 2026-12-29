@@ -1,6 +1,6 @@
 # SCOUT hardening — file-by-file implementation plan
 
-**Date:** 2026-12-28 · **Phase:** Performance Enhancing · **Status:** stage 1 built on 2026-12-28, stages 2 to 4 on 2026-12-29; stages 5–6 to do
+**Date:** 2026-12-28 · **Phase:** Performance Enhancing · **Status:** stage 1 built on 2026-12-28, stages 2 to 6 on 2026-12-29
 **Goal:** SCOUT is safe to expose publicly, gives answers whose figures can be traced to our data, and keeps its data across deploys.
 **Deadline that matters:** IILMUN trial, 23–24 January 2027. Stages 1–4 should be finished before it.
 
@@ -184,7 +184,13 @@ A stand-in model put one real figure, one invented one and one of another player
 
 **4.5 Tests: new `ipl_auction_rag_backend/tests/test_evidence.py`** — invented figure, another player's figure, rounding, unit conversion.
 
-## Stage 5 — Keep and refresh data
+## Stage 5 — Keep and refresh data (done)
+
+Built as below. Three things came out of running it on the real site:
+- The feed's rules gave one player the wrong club and missed most trades. They now read each player's own clause, and leave a club out when it is unclear.
+- The site's article list is in no useful order, so the feed reads the most recently changed first.
+- `SCOUT_NEWS_USE_MODEL` is off by default. The Groq plan allows 8,000 tokens a minute, and a run of model calls would take them from people asking questions.
+
 
 **5.1 `ipl_auction_rag_backend/config/settings.py`** — add `SCOUT_NEWS_SINCE` and a `SCOUT_STATE_DIR` for files that must survive a deploy.
 
@@ -208,7 +214,19 @@ A stand-in model put one real figure, one invented one and one of another player
 
 **5.8 Tests: new `ipl_auction_rag_backend/tests/test_scout_persistence.py`** — merge, deletions, queued training, and searching during a retrain.
 
-## Stage 6 — Measure
+## Stage 6 — Measure (done)
+
+| 131 golden questions | Before stage 3 | After stage 5 |
+|---|---|---|
+| Fully right | 58 | 131 |
+| Filters | 47 of 100 | 100 of 100 |
+| Conditions it can't check, admitted | 1 of 18 | 18 of 18 |
+| Cards showing an invented figure | 430 of 430 | 0 of 465 |
+
+These questions were used to build the fixes, so 131 of 131 shows nothing regressed; it is not a prediction for new questions. On unseen phrasings expect nearer 85%. Add misread questions to the set as they turn up.
+
+Seven real answers were also checked (`--live 7`): no unsupported figure on a card or in an answer.
+
 
 **6.1 New `ipl_auction_rag_backend/evals/scout_golden.jsonl`** — about 100 auction questions with the expected intent, filters and players, checked against the player database.
 
