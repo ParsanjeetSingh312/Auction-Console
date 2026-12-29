@@ -163,7 +163,9 @@ export function loadAccount(force = false): Promise<void> {
   if (loading && !force) return loading;
   loading = (async () => {
     try {
-      const response = await call("/me");
+      // `/session` rather than `/me`: being signed out is a normal answer here,
+      // not a 401 the browser reports as an error on every visit.
+      const response = await call("/session");
       set({ status: "ready", account: response.ok ? ((await response.json()).account as Account) : null });
     } catch {
       set({ status: "ready", account: null });

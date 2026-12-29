@@ -11,7 +11,7 @@
  * sits on the same navy ground as the landing, and the shared nav and footer
  * carry the site's Chakra Petch either side of it.
  */
-@import url("https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&display=swap");
+@import "../fonts/kanit.css";
 
 .about-page {
   --about-background: oklch(0.155 0.024 265);

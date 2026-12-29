@@ -9,6 +9,8 @@
  *
  * - While the Enter screen is up the phase is "gate": the hero does not mount
  *   its trophy at all, so nothing 3D loads until the visitor asks for it.
+ * - Enter sets it to "building": the stadium goes up behind the loading screen,
+ *   and the landing, not laid out until now (pages/Auctiq.tsx), is.
  * - The loading screen sets it to "awaiting": the trophy mounts, the hero holds
  *   back its wordmark and the trophy holds back its ball.
  * - The trophy attaches a socket: where its ball sits on screen and how big,
@@ -21,7 +23,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-export type HandoffPhase = "idle" | "gate" | "awaiting" | "falling" | "landed";
+export type HandoffPhase = "idle" | "gate" | "building" | "awaiting" | "falling" | "landed";
 
 export interface TrophySocket {
   /** The ball's centre in viewport pixels and its radius, or null if unseen. */
@@ -43,7 +45,7 @@ export const ballHandoff = {
     emit();
   },
   /** Ball held back: the hero hides its wordmark, the trophy its ball. */
-  holding: () => phase === "gate" || phase === "awaiting" || phase === "falling",
+  holding: () => phase === "gate" || phase === "building" || phase === "awaiting" || phase === "falling",
   subscribe(fn: () => void) {
     listeners.add(fn);
     return () => {

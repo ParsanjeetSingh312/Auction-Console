@@ -26,6 +26,13 @@ export interface IntroGateProps {
 export default function IntroGate({ armed, onEnter }: IntroGateProps) {
   const root = useRef<HTMLDivElement>(null);
 
+  // The page drew this screen's first frame itself (index.html); this is the
+  // real one, before the browser paints, so nobody sees the change-over.
+  useLayoutEffect(() => {
+    document.getElementById("first-frame")?.remove();
+    document.documentElement.classList.remove("at-gate");
+  }, []);
+
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;

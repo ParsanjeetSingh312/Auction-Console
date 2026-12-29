@@ -141,12 +141,18 @@ export default function PlayerSelect({ players: givenPlayers, stats: givenStats,
 
   // A row that does not fit starts on a middle card, so the deck still deals
   // out to both sides rather than all one way.
+  // Judged on the list it mounted with, not the live one that replaces it: the
+  // landing is first measured whenever Enter is pressed, and the starting card
+  // must not depend on which came first.
   const startedMiddle = useRef(false);
+  const mountedWith = useRef(players.length);
   useLayoutEffect(() => {
     if (!box.w || startedMiddle.current) return;
     startedMiddle.current = true;
-    if (!rowFits) setIndex(Math.floor(last / 2));
-  }, [box.w, rowFits, last]);
+    const count = mountedWith.current;
+    const fits = count * cardW + (count - 1) * gap <= box.w - 2 * pad;
+    if (!fits) setIndex(Math.floor(Math.max(0, count - 1) / 2));
+  }, [box.w, cardW, gap, pad]);
 
   /**
    * Place every card for a given deal progress. Each card's resting place is

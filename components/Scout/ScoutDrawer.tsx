@@ -185,11 +185,12 @@ export default function ScoutDrawer() {
       const node = panel.current;
       if (!node) return;
 
-      // The first run is the initial paint, not a transition.
+      // The first run starts closed. The drawer loads after the page, so it can
+      // mount already asked for; then it slides in like any other opening.
       if (!hasMounted.current) {
         hasMounted.current = true;
-        gsap.set(node, open ? { autoAlpha: 1, x: 0 } : { autoAlpha: 0, x: 40 });
-        return;
+        gsap.set(node, { autoAlpha: 0, x: 40 });
+        if (!open) return;
       }
 
       // The house settle curve: power4.out at 520ms in, power2.in at 260ms out.

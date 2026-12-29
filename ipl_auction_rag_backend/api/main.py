@@ -16,10 +16,9 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 # Ensure the package root is on sys.path for imports
 package_root = str(Path(__file__).resolve().parent.parent)
@@ -35,6 +34,7 @@ from api.routes_accounts import router as accounts_router
 from api.routes_ecosystem import router as ecosystem_router
 from api.routes_schedule import router as schedule_router
 from api.routes_stats import router as stats_router
+from api.static_files import AssetFiles, brotli_copy
 from auction.room import room as auction_room
 from auction.ws import router as auction_router
 
@@ -517,7 +517,7 @@ async def api_root():
 if FRONTEND_DIST.is_dir():
     app.mount(
         "/assets",
-        StaticFiles(directory=FRONTEND_DIST / "assets"),
+        AssetFiles(directory=FRONTEND_DIST / "assets"),
         name="assets",
     )
     logger.info("Serving the console from %s", FRONTEND_DIST)
@@ -530,7 +530,7 @@ else:
 
 
 @app.get("/{full_path:path}", include_in_schema=False)
-async def serve_console(full_path: str):
+async def serve_console(full_path: str, request: Request):
     """
     Serve the single-page console.
 
@@ -560,7 +560,11 @@ async def serve_console(full_path: str):
     ):
         return FileResponse(candidate)
 
-    return FileResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
+    headers = {"Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    compressed = brotli_copy(INDEX_HTML, request.headers.get("accept-encoding"))
+    if compressed:
+        headers["Content-Encoding"] = "br"
+    return FileResponse(compressed or INDEX_HTML, media_type="text/html", headers=headers)
 
 
 # ---------------------------------------------------------------------------

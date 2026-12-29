@@ -4,9 +4,77 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AUCTONIQ · IPL 2026 Mega Auction</title>
+    <meta
+      name="description"
+      content="A virtual cricket auction simulator: research players, run live auction rooms with a real clock and purse, build your XI and get SCOUT's report on it."
+    />
+    <!--
+      The Enter screen's opening frame, drawn by the page itself.
+
+      Phones only: there the app takes seconds to arrive, and on a desktop it is
+      up before this would be noticed.
+
+      On a first visit to `/` the screen opens black with only its small print
+      showing; the wordmark and the button then animate in. That frame needs
+      none of the app, so it is here rather than behind the scripts, and a phone
+      shows it as soon as the page arrives. IntroGate removes it in the same
+      frame it draws its own, so the two must match: sizes, spacing and copy
+      come from components/Intro/IntroGate.tsx and its styles.
+    -->
+    <style>
+      @font-face {
+        /* Chakra Petch, inside the page (build/deliver.js), so this text is
+           never drawn in a stand-in first. Its own name: the app's copy is a
+           file, and must not replace this one while it downloads. */
+        font-family: "First Frame";
+        font-display: block;
+        src: url("%FIRST_FRAME_FONT%") format("woff2");
+      }
+      #first-frame { display: none; }
+      .at-gate { background: #02040b; }
+      .at-gate body { margin: 0; min-height: 300vh; background: #02040b; }
+      .at-gate #first-frame {
+        position: fixed;
+        inset: 0;
+        z-index: 250;
+        box-sizing: border-box;
+        height: 100vh;
+        height: 100svh;
+        padding: 0 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(70vw 60vh at 50% 46%, #070a12 0%, #02040b 70%);
+        font: 400 12px/1.625 "First Frame", "Chakra Petch", Inter, "Segoe UI", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      /* Where the wordmark and the button will be. */
+      #first-frame i { height: calc(clamp(2.8rem, 10vw, 7rem) + 40px + 52px); flex: none; }
+      #first-frame p { margin: 32px 0 0; max-width: 28rem; text-align: center; color: rgba(255, 255, 255, 0.55); }
+      #first-frame nav { margin-top: 12px; display: flex; gap: 20px; font-size: 11px; line-height: 1.45; letter-spacing: 0.16em; text-transform: uppercase; }
+      #first-frame a { color: rgba(255, 255, 255, 0.5); text-decoration: none; }
+    </style>
   </head>
   <body>
+    <script>
+      // The same test as pages/Auctiq.tsx: the opening plays once a session.
+      (function () {
+        if (location.pathname !== "/" || !matchMedia("(max-width: 767px)").matches) return;
+        var query = new URLSearchParams(location.search), seen = false;
+        if (query.get("view") === "block") return;
+        try { seen = sessionStorage.getItem("auctoniq:intro-seen") === "1"; } catch (e) {}
+        if (!seen || query.get("intro") === "1") document.documentElement.classList.add("at-gate");
+      })();
+    </script>
+    <div id="first-frame">
+      <i></i>
+      <p>A virtual cricket auction simulator: research players, run live auction rooms and build your XI.</p>
+      <nav aria-label="Legal"><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+    </div>
     <div id="root"></div>
     <script type="module" src="/main.tsx"></script>
+    <!--app-->
   </body>
 </html>

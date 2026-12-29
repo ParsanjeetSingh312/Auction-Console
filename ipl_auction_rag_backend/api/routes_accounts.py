@@ -213,6 +213,17 @@ async def me(request: Request) -> dict[str, Any]:
     return {"account": account.public()}
 
 
+@router.get("/session")
+async def session(request: Request) -> dict[str, Any]:
+    """
+    Who is signed in, or null. Every page asks this on load, and most visitors
+    are signed out, so that is an ordinary answer here rather than the 401 `/me`
+    gives (which browsers log as a failed request on every visit).
+    """
+    account = await asyncio.to_thread(account_from_request, request)
+    return {"account": account.public() if account else None}
+
+
 # ------------------------------------------------------- admin settings --
 #
 # Changing an account's email is for administrators only. Admin
