@@ -4,6 +4,7 @@ ChromaDB vector store manager for semantic search over player profiles.
 Uses the BGE embedding model for dense vector representations.
 """
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,11 @@ logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "ipl_players"
 
+#: Chroma keeps one engine per folder and hands it out before it has finished
+#: starting. Two threads opening the index at once -- the first question after
+#: a restart does -- left one with a half-started engine and a failed answer.
+_opening = threading.Lock()
+
 
 class ChromaManager:
     """Manages the ChromaDB vector store for player profile embeddings."""
@@ -25,13 +31,14 @@ class ChromaManager:
         self.persist_dir = persist_dir or get_settings().CHROMA_DB_PATH
         Path(self.persist_dir).mkdir(parents=True, exist_ok=True)
         
-        self._client = chromadb.PersistentClient(
-            path=self.persist_dir,
-            settings=ChromaSettings(
-                anonymized_telemetry=False,
-                allow_reset=True,
-            ),
-        )
+        with _opening:
+            self._client = chromadb.PersistentClient(
+                path=self.persist_dir,
+                settings=ChromaSettings(
+                    anonymized_telemetry=False,
+                    allow_reset=True,
+                ),
+            )
         self._embedding_model = get_embedding_model()
         self._collection = None
     

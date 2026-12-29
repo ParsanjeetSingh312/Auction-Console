@@ -226,3 +226,22 @@ def test_an_unusable_reply_falls_back_to_the_rules(monkeypatch, reply):
     result = answer_from(monkeypatch, reply)
     assert result.answer and result.candidates
     assert result.engine_used == "local_analyst"
+
+
+# ---------------------------------------------------------------------------
+# The search index
+# ---------------------------------------------------------------------------
+
+
+def test_the_index_can_be_opened_by_many_threads_at_once(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from db import chroma_manager
+
+    monkeypatch.setattr(chroma_manager, "get_embedding_model", lambda: None)
+    for attempt in range(5):  # the window is short, so open several fresh folders
+        folder = str(tmp_path / str(attempt))
+        with ThreadPoolExecutor(8) as pool:
+            counts = list(pool.map(
+                lambda _: chroma_manager.ChromaManager(folder).get_document_count(), range(8)))
+        assert counts == [0] * 8
