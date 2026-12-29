@@ -134,9 +134,9 @@ def _pool_rows(ids: list[int]) -> dict[int, dict[str, Any]]:
         return {}
     from db import get_player_db
 
-    marks = ",".join("?" * len(ids))
-    rows = get_player_db().execute_query(f"SELECT * FROM players WHERE id IN ({marks})", tuple(ids))
-    return {int(r["id"]): dict(r) for r in rows}
+    wanted = set(ids)
+    rows = get_player_db().get_all_players(limit=10_000, offset=0)
+    return {int(r["id"]): dict(r) for r in rows if int(r["id"]) in wanted}
 
 
 def facts_about(refs: list[RetrievedRef]) -> dict[int, Facts]:
