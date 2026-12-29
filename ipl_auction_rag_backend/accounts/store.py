@@ -124,6 +124,18 @@ SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS scout_usage_key ON scout_usage(key, at)",
+    # What a send answered, by the key its sender's browser gave it, so the same
+    # send arriving twice moves the passes once (accounts/passes.py).
+    """
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+        account_id  INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        key         TEXT    NOT NULL,
+        request     TEXT    NOT NULL,
+        response    TEXT    NOT NULL,
+        created_at  REAL    NOT NULL,
+        PRIMARY KEY (account_id, key)
+    )
+    """,
     # --- Activity, invites, the schedule (auctoniq-panels-plan.md). ---
     # Rooms live in memory (auction/rooms.py), so what happened in them is
     # written here as it happens: the admin panel's "auctions per day" reads

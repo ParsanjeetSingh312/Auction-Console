@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 
 from accounts import admin_stats, connections, invites, notifications, passes
 from accounts.store import Account
+from api.operations import LATENCY
 from api.routes_accounts import account_from_request
 
 router = APIRouter(prefix="/api/v1", tags=["Ecosystem"])
@@ -70,6 +71,8 @@ class SendRequest(BaseModel):
     # Sent from a room's waiting room: the recipients become that room's
     # invitees, and the auction cannot start until each has sat down.
     room_code: str | None = Field(default=None, max_length=12)
+    # One per send, made by the browser: the same send twice counts once.
+    request_key: str | None = Field(default=None, min_length=8, max_length=64)
 
 
 class ClaimRequest(BaseModel):
@@ -108,7 +111,7 @@ async def send(payload: SendRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="The auction has started; the invite list is closed.")
     result = await _run(
         passes.send, account, payload.recipient_ids, payload.kind, payload.quantity,
-        payload.note, payload.generate_missing,
+        payload.note, payload.generate_missing, payload.request_key,
     )
     if room is not None:
         ids = list(dict.fromkeys(int(i) for i in payload.recipient_ids))
@@ -248,6 +251,15 @@ async def admin_overview(request: Request, days: int = 7) -> dict[str, Any]:
         raise HTTPException(status_code=403, detail="Only administrators can see the admin panel.")
     live = _live_rooms()
     return await asyncio.to_thread(admin_stats.overview, account, days, live)
+
+
+@router.get("/admin/latency")
+async def admin_latency(request: Request) -> dict[str, Any]:
+    """Administrators: how fast each route answers, slowest first (api/operations.py)."""
+    account = await _account(request)
+    if not account.admin:
+        raise HTTPException(status_code=403, detail="Only administrators can see the admin panel.")
+    return LATENCY.report()
 
 
 # --------------------------------------------------------- waiting room --

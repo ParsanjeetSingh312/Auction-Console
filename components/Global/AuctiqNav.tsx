@@ -410,7 +410,9 @@ export default function AuctiqNav({ placement = "fixed" }: AuctiqNavProps = {}) 
           </ul>
         </nav>
 
-        <div className="order-2 ml-auto flex shrink-0 items-center gap-1 sm:order-3 sm:ml-0 sm:flex-1 sm:justify-end sm:gap-2">
+        {/* On a phone the account's name gives way, so that this row never
+            pushes the page wider than the screen. */}
+        <div className="order-2 ml-auto flex min-w-0 items-center gap-1 sm:order-3 sm:ml-0 sm:min-w-[auto] sm:flex-1 sm:justify-end sm:gap-2">
           {/*
             First three only: the header has less width to spend than the footer,
             and the reference shows a shorter row here — a slice of one list, not
@@ -436,7 +438,7 @@ export default function AuctiqNav({ placement = "fixed" }: AuctiqNavProps = {}) 
           <Link
             to="/auction/live"
             data-testid="nav-join-now"
-            className="ml-1 flex min-h-[38px] items-center whitespace-nowrap rounded-[6px] border border-neon-cyan bg-auctiq-void/85 px-3.5 font-tech text-[11px] font-semibold uppercase tracking-[0.14em] text-neon-cyan shadow-neon-cyan backdrop-blur-sm transition-colors duration-200 hover:bg-neon-cyan hover:text-auctiq-void sm:px-4"
+            className="ml-1 flex min-h-[38px] shrink-0 items-center whitespace-nowrap rounded-[6px] border border-neon-cyan bg-auctiq-void/85 px-3.5 font-tech text-[11px] font-semibold uppercase tracking-[0.14em] text-neon-cyan shadow-neon-cyan backdrop-blur-sm transition-colors duration-200 hover:bg-neon-cyan hover:text-auctiq-void sm:px-4"
           >
             Join now
           </Link>

@@ -32,6 +32,7 @@ import TierLabel from "../components/Aucteam/TierLabel";
 import { loadPool, retryPool, useAucteam } from "../console/aucteamStore";
 
 import "../components/Aucteam/aucteam.css";
+import { SkeletonLines } from "../components/UI/Skeleton";
 
 const CLASH_DISPLAY = "https://api.fontshare.com/v2/css?f[]=clash-display@500,600,700&display=swap";
 
@@ -145,6 +146,7 @@ function AucteamPage() {
             <small style={{ color: "var(--aq-faint)" }}>
               The first load after the server starts can take up to half a minute.
             </small>
+            <SkeletonLines className="mt-6" />
           </div>
         ) : (
           <>

@@ -17,11 +17,12 @@ The key lives in `settings.ADMIN_API_KEY`, read from the environment and sent by
 the caller as the `X-Admin-Key` header. It is compared in constant time and never
 logged.
 
-**Unset means OPEN, with a warning.** Local development uses `POST /ingest`
+**Unset means OPEN on a developer's machine, with a warning.** Local development uses `POST /ingest`
 routinely, and forcing a key there would break the everyday workflow. So an unset
 key leaves the gate open but logs a warning on every call, which keeps local use
-unchanged while making a deployment that forgot to set one noisy rather than
-silently unprotected. Setting the key closes the gate.
+unchanged. On a deployment (Railway or Render) an unset key leaves the gate SHUT
+to everyone but a signed-in administrator: a forgotten setting must not let a
+stranger rebuild the player pool.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ import secrets
 
 from fastapi import Header, HTTPException, Request, status
 
+from api.operations import hosted
 from config.settings import get_settings
 
 logger = logging.getLogger("api.auth")
@@ -49,6 +51,12 @@ async def require_admin(request: Request, x_admin_key: str | None = Header(defau
         return
 
     required = get_settings().ADMIN_API_KEY
+
+    if not required and hosted():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sign in as an administrator, or set ADMIN_API_KEY on the server.",
+        )
 
     if not required:
         logger.warning(

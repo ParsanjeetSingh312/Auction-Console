@@ -20,6 +20,7 @@ import AdminPanel from "../components/Account/AdminPanel";
 import AuctioneerPanel from "../components/Account/AuctioneerPanel";
 
 import "../console/console.css";
+import { SkeletonLines } from "../components/UI/Skeleton";
 
 const BUTTON =
   "rounded-lg border border-line bg-surface-card px-3.5 py-2 font-ui text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-body transition-colors hover:border-slate-faint/60 hover:text-slate-ink";
@@ -122,9 +123,10 @@ export default function Account() {
           {(account?.role === "auctioneer" || account?.admin) && <AuctioneerPanel />}
           {account && <WalletPanel account={account} />}
           {!account && (
-            <motion.p variants={cardVariants} className="font-ui text-[12.5px] text-slate-muted">
-              Loading your account…
-            </motion.p>
+            <motion.div variants={cardVariants} aria-busy="true" className="text-slate-muted">
+              <p className="font-ui text-[12.5px]">Loading your account…</p>
+              <SkeletonLines />
+            </motion.div>
           )}
         </motion.div>
       </div>

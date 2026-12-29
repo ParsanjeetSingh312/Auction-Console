@@ -31,6 +31,7 @@ are never stranded with an account that stopped logging in.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from typing import Any, Iterable, Literal
@@ -233,6 +234,7 @@ def send(
     quantity: int,
     note: str | None = None,
     generate_missing: bool = False,
+    request_key: str | None = None,
 ) -> dict[str, Any]:
     """
     Send `quantity` passes of `kind` to each recipient, as gifts to claim.
@@ -240,6 +242,9 @@ def send(
     All or nothing: one recipient the rules refuse refuses the whole send, so
     a sender is never left guessing who got what. With `generate_missing`, an
     account that may generate makes up the shortfall first (within its cap).
+
+    `request_key` names this one send. The same key again -- a retry after a
+    lost answer, a double click -- gets the first answer back and moves nothing.
     """
     ids = list(dict.fromkeys(int(i) for i in recipient_ids))
     if kind not in KINDS:
@@ -253,6 +258,21 @@ def send(
     note = (note or "").strip()[:200] or None
     with store._connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        request = json.dumps([sorted(ids), kind, quantity, note, generate_missing])
+        if request_key:
+            earlier = conn.execute(
+                "SELECT request, response FROM idempotency_keys WHERE account_id = ? AND key = ?",
+                (sender.id, request_key),
+            ).fetchone()
+            if earlier is not None:
+                if earlier["request"] != request:
+                    raise PassError("That send was already used for something else. Try again.")
+                # In the order asked for: the caller pairs them with its list.
+                gifts = json.loads(earlier["response"])
+                return {
+                    "gifts": [gifts[str(rid)] for rid in ids],
+                    "balances": {k: _balance(conn, sender.id, k) for k in KINDS},
+                }
         recipients: list[Account] = []
         for rid in ids:
             recipient = store._account(conn.execute("SELECT * FROM accounts WHERE id = ?", (rid,)).fetchone())
@@ -289,6 +309,13 @@ def send(
             )
             _write(conn, sender.id, kind, -quantity, "gift_out", f"gift:{gift_id}", recipient.id)
             gift_ids.append(gift_id)
+        if request_key:
+            now = time.time()
+            conn.execute("DELETE FROM idempotency_keys WHERE created_at < ?", (now - 24 * 3600,))
+            conn.execute(
+                "INSERT INTO idempotency_keys (account_id, key, request, response, created_at) VALUES (?, ?, ?, ?, ?)",
+                (sender.id, request_key, request, json.dumps(dict(zip(ids, gift_ids))), now),
+            )
         return {"gifts": gift_ids, "balances": {k: _balance(conn, sender.id, k) for k in KINDS}}
 
 

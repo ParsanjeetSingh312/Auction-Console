@@ -77,7 +77,7 @@ export default function AccountChip() {
     "block w-full px-3.5 py-2 text-left font-ui text-[12.5px] text-auctiq-text transition-colors hover:bg-white/[0.06]";
 
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative min-w-0 sm:min-w-[auto]">
       <button
         type="button"
         data-testid="nav-account"
@@ -85,7 +85,7 @@ export default function AccountChip() {
         aria-expanded={open}
         title={account.email}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-[38px] max-w-[240px] items-center gap-2 rounded-[8px] border border-white/15 bg-auctiq-void/70 py-1 pl-1.5 pr-2 backdrop-blur-sm transition-colors duration-200 hover:border-white/30"
+        className="flex min-h-[38px] w-full max-w-[240px] sm:w-auto items-center gap-2 rounded-[8px] border border-white/15 bg-auctiq-void/70 py-1 pl-1.5 pr-2 backdrop-blur-sm transition-colors duration-200 hover:border-white/30"
       >
         <span
           aria-hidden

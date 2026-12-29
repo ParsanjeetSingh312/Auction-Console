@@ -28,6 +28,7 @@ import { useAccount } from "../../console/accountStore";
 import {
   closeSendPasses,
   generate,
+  newRequestKey,
   sendPasses,
   useEcosystem,
   useSendIntent,
@@ -153,18 +154,27 @@ function Body({ intent }: { intent: SendIntent }) {
     });
   });
 
+  // The send being tried and its key. Pressing Send again after an answer that
+  // never came repeats the key, and the server moves the passes once. Any change
+  // to the send, or a send that went through, makes the next one a new one.
+  const attempt = useRef<{ send: string; key: string } | null>(null);
+
   const send = async () => {
     setBusy(true);
     setError(null);
     try {
-      await sendPasses({
+      const details = {
         recipient_ids: chosen.map((p) => p.id),
         kind,
         quantity,
         note: note.trim() || undefined,
         generate_missing: canGenerate,
         room_code: roomCode,
-      });
+      };
+      const signature = JSON.stringify(details);
+      if (attempt.current?.send !== signature) attempt.current = { send: signature, key: newRequestKey() };
+      await sendPasses({ ...details, request_key: attempt.current.key });
+      attempt.current = null;
       setSent(needed);
       setWaitingKey((k) => k + 1);
       deal(chosen.map((p) => p.id));

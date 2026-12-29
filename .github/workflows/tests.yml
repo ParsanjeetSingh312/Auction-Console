@@ -1,0 +1,51 @@
+# Every push and pull request: the site builds, and the backend's tests pass.
+# It reports; it does not deploy or stop a deploy. Railway can be told to wait
+# for it (Service -> Settings -> Wait for CI).
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # The tests need no language or embedding model; do not fetch one.
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    defaults:
+      run:
+        working-directory: ipl_auction_rag_backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ipl_auction_rag_backend/requirements.txt
+      # The processor-only build, as in the Dockerfile: the default is gigabytes.
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch
+      - run: pip install -r requirements.txt
+      - run: python scripts/build_test_pool.py
+      - run: python -m pytest -q
