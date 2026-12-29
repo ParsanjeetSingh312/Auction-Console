@@ -244,6 +244,45 @@ async def offline() -> dict[str, Any]:
     }
 
 
+async def live(count: int, pause: float) -> dict[str, Any]:
+    """Real answers to `count` of the questions, spread across the topics."""
+    from scout.graph.state import ScoutInput
+    from scout.graph.workflow import run
+
+    cases = [c for c in load_golden() if "after" not in c]
+    step = max(1, len(cases) // count)
+    answers = []
+    for case in cases[::step][:count]:
+        if answers:
+            await asyncio.sleep(pause)  # free tiers allow a few thousand tokens a minute
+        started = time.perf_counter()
+        output = await run(ScoutInput(question=case["question"]))
+        rec = output.recommendation
+        answers.append({
+            "question": case["question"], "seconds": round(time.perf_counter() - started, 1),
+            "engine": output.engine_used, "cards": len(rec.candidates) if rec else 0,
+            "answer": rec.answer if rec else None, "notices": output.notices,
+            "removed": [n for n in output.notes if "unsupported line" in n],
+            "answer_doubts": [n for n in output.notes if n.startswith("Figures in the answer")],
+        })
+        show_live(answers[-1])
+    return {"live": answers}
+
+
+def show_live(r: dict[str, Any]) -> None:
+    print(f"- {r['question']}\n    {r['seconds']}s {r['engine']} {r['cards']} card(s)  {r['answer'] or ''}"[:420])
+    for line in [*r["notices"], *r["removed"], *r["answer_doubts"]]:
+        print(f"      ! {line}")
+    sys.stdout.flush()
+
+
+def report_live(result: dict[str, Any]) -> None:
+    rows = result["live"]
+    print(f"{len(rows)} answered; slowest {max(r['seconds'] for r in rows)}s; "
+          f"{sum(bool(r['removed']) for r in rows)} had card lines removed; "
+          f"{sum(bool(r['answer_doubts']) for r in rows)} answer(s) with a figure not in the data")
+
+
 def report(result: dict[str, Any], *, detail: bool) -> None:
     print(f"{result['fully_right']} of {result['questions']} questions fully right")
     for name, value in result["score"].items():
@@ -260,10 +299,16 @@ def report(result: dict[str, Any], *, detail: bool) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Score SCOUT on the golden questions.")
     parser.add_argument("--save", metavar="NAME", help="write evals/results/NAME.json")
+    parser.add_argument("--live", type=int, metavar="N", help="ask the real model N questions; uses AI credits")
+    parser.add_argument("--pause", type=float, default=30.0, help="seconds between live questions")
     parser.add_argument("--quiet", action="store_true", help="totals only")
     args = parser.parse_args()
-    result = asyncio.run(offline())
-    report(result, detail=not args.quiet)
+    if args.live:
+        result = asyncio.run(live(args.live, args.pause))
+        report_live(result)
+    else:
+        result = asyncio.run(offline())
+        report(result, detail=not args.quiet)
     if args.save:
         target = HERE / "results" / f"{args.save}.json"
         target.parent.mkdir(exist_ok=True)

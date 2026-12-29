@@ -1,6 +1,6 @@
 # SCOUT hardening — file-by-file implementation plan
 
-**Date:** 2026-12-28 · **Phase:** Performance Enhancing · **Status:** stage 1 built on 2026-12-28, stages 2 and 3 on 2026-12-29; stages 4–6 to do
+**Date:** 2026-12-28 · **Phase:** Performance Enhancing · **Status:** stage 1 built on 2026-12-28, stages 2 to 4 on 2026-12-29; stages 5–6 to do
 **Goal:** SCOUT is safe to expose publicly, gives answers whose figures can be traced to our data, and keeps its data across deploys.
 **Deadline that matters:** IILMUN trial, 23–24 January 2027. Stages 1–4 should be finished before it.
 
@@ -166,7 +166,10 @@ Beyond the list below: career runs, "top bowlers by wickets", "lowest economy" a
 
 **3.5 Tests: new `ipl_auction_rag_backend/tests/test_constraint_parser.py`** — every row above, plus the phrasings that already work, so they can't regress.
 
-## Stage 4 — Trust the answer
+## Stage 4 — Trust the answer (done)
+
+A stand-in model put one real figure, one invented one and one of another player's on each of 465 cards. Before: all three reached the user every time. After: **465 real kept, 0 invented, 1 borrowed** (a chance match in a long season history). Claims about injuries, trades and suspensions need a news record.
+
 
 **4.1 New `ipl_auction_rag_backend/scout/agents/evidence.py`** (Q2)
 - For each candidate, collect the figures SCOUT was given about **that player**: pool row, season lines and news.

@@ -196,9 +196,9 @@ def test_bids_are_read_or_left_out(monkeypatch, bid, expected):
 def test_text_where_a_list_belongs(monkeypatch):
     result = answer_from(monkeypatch, {
         "answer": "Yes.", "notes": "small sample",
-        "candidates": [good(evidence="bat_sr 145.0", risks="injury prone")]})
+        "candidates": [good(evidence="bat_sr 145.0", risks="thin sample")]})
     [card] = result.candidates
-    assert card.evidence == ["bat_sr 145.0"] and card.risks == ["injury prone"]
+    assert card.evidence == ["bat_sr 145.0"] and card.risks == ["thin sample"]
     assert "small sample" in result.notes
 
 

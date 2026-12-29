@@ -78,6 +78,10 @@ def money_lakh(lakh: int | float | None) -> str:
 NO_MATCH_ANSWER = "No players in the current pool match these statistical criteria."
 
 
+#: Shown when an answer was composed from the data because no model wrote it.
+WITHOUT_AI = "Answered without the AI, straight from SCOUT's data."
+
+
 def crore_to_lakh(crore: float) -> int:
     """
     Convert a spoken figure to the unit the backend counts in.

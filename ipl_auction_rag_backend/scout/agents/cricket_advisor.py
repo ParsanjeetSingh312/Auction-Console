@@ -36,11 +36,13 @@ from typing import Any
 
 from config.settings import get_settings
 from scout.agents.constraint_parser import named_players, parse_constraints  # noqa: F401 - re-exported
+from scout.agents.evidence import Checker
 from scout.graph.state import RetrievedRef, ScoutState, seconds_left
 from scout.schemas.queries import (
     AdvisorQuery,
     AdvisorRecommendation,
     NO_MATCH_ANSWER,
+    WITHOUT_AI,
     Candidate,
     Constraints,
     Engine,
@@ -690,6 +692,25 @@ async def advise(
         # name ("V Kohli", "Virat Kholi") for a correct id is still wrong.
         kept.append(candidate.model_copy(update={"player_name": ref.player_name}))
 
+    # Every figure on a card must be one SCOUT holds about that player
+    # (scout/agents/evidence.py). An unsupported line is removed; a card left
+    # with nothing shows the player's real figures.
+    checker: Checker | None = None
+    try:
+        checker = await asyncio.to_thread(
+            Checker, retrieval.refs, query.question, query.constraints, query.team, research_context)
+        checked = [checker.clean(card) for card in kept]
+        for card, problems in checked:
+            if problems:
+                notes.append(f"{card.player_name}: removed {len(problems)} unsupported line(s) "
+                             f"({'; '.join(dict.fromkeys(problems))[:120]}).")
+        kept = [card for card, _ in checked]
+    except Exception as exc:  # noqa: BLE001 - see below
+        # Unchecked cards are not shown: the shortlist is rebuilt from the data.
+        logger.exception("the evidence check failed")
+        notes.append(f"The figures could not be checked ({type(exc).__name__}).")
+        return _deterministic(query, retrieval, notes, knowledge=research_context)
+
     # Every exact match gets a card. The prompt asks for this; this makes it
     # true when the model ignores the prompt. A player who passed every SQL
     # filter and was left out of the reply is added after the model's own
@@ -740,6 +761,12 @@ async def advise(
                 "rating. The written answer is still the model's."
             )
 
+    # The free-text answer is logged, not cut: see "answer" in evals/README.md.
+    doubts = checker.doubts(payload["answer"]) if isinstance(payload.get("answer"), str) else []
+    if doubts:
+        logger.warning("answer quotes figures not in its sources: %s", ", ".join(doubts[:5]))
+        notes.append("Figures in the answer not found in SCOUT's data: " + ", ".join(doubts[:5]) + ".")
+
     # Capped at the schema's twelve. More notes than that would fail the final
     # validation and throw away a good reply over its own commentary.
     payload["notes"] = (notes + [n for n in payload["notes"] if n not in notes])[:12]
@@ -750,6 +777,14 @@ async def advise(
         notes.append(f"The model's reply did not satisfy the contract ({str(exc)[:150]}); "
                      "built the shortlist by rule instead.")
         return _deterministic(query, retrieval, notes, knowledge=research_context)
+
+
+def _with_ai_notice(state: ScoutState, recommendation: AdvisorRecommendation) -> list[str]:
+    """The turn's notices, plus one when no model wrote the answer."""
+    notices = list(state.get("notices") or [])
+    if recommendation.engine_used == "local_analyst" and recommendation.answer != NO_MATCH_ANSWER:
+        notices.append(WITHOUT_AI)
+    return notices
 
 
 async def cricket_advisor_node(state: ScoutState) -> dict:
@@ -783,6 +818,7 @@ async def cricket_advisor_node(state: ScoutState) -> dict:
             "recommendation": recommendation,
             "engine_used": recommendation.engine_used,
             "notes": list(recommendation.notes),
+            "notices": _with_ai_notice(state, recommendation),
         }
 
     constraints = state.get("constraints") or Constraints()
@@ -815,6 +851,7 @@ async def cricket_advisor_node(state: ScoutState) -> dict:
         "recommendation": recommendation.model_copy(update={"notes": notes}),
         "engine_used": recommendation.engine_used,
         "notes": notes,
+        "notices": _with_ai_notice(state, recommendation),
     }
 
 

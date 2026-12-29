@@ -611,7 +611,7 @@ function TurnAnswer({
 
       {result?.recommendation && (
         <div {...r}>
-          <RichStatsResponse recommendation={result.recommendation} />
+          <RichStatsResponse recommendation={result.recommendation} notices={result.notices} />
         </div>
       )}
 
