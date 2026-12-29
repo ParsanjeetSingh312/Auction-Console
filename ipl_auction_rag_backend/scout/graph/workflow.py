@@ -342,7 +342,7 @@ async def researcher_node(state: ScoutState) -> dict:
             notes.append(f"The ingest failed ({type(exc).__name__}).")
         trained = await knowledge.train(reason="research turn")
         if trained.get("state") == "running":
-            notes.append("A training run was already in progress; SCOUT will pick up this data from it.")
+            notes.append("A training run is in progress; SCOUT trains on this data straight after it.")
         else:
             notes.append(f"Retrained SCOUT on the ingested data: {trained.get('documents')} documents.")
         merged["notes"] = notes

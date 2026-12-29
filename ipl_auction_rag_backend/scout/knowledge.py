@@ -30,6 +30,11 @@ refresh, on demand from `POST /api/v1/scout/train`, and once at startup when no
 knowledge exists yet. Always in the background: it embeds a few hundred
 documents on the CPU, which takes tens of seconds, and nobody should wait on it.
 
+**A question asked during a run is answered from the last one.** The new
+collection is built beside the old and takes over when the knowledge file that
+names it is written. A run asked for while one is going is queued, so the data
+that prompted it is never missed.
+
 **IPL only.** The archive is Cricsheet's `ipl_male_json.zip` and the pool is
 the auction pool; nothing from any other competition enters the collection.
 """
@@ -46,7 +51,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from config.settings import get_settings
 
@@ -64,9 +69,13 @@ LEADERS = 5
 MIN_BAND_SAMPLE = 8
 
 _lock = threading.Lock()
+#: The run to do when the current one ends: (reason, workbook), or None.
+_queued: tuple[str, str | None] | None = None
 _task: asyncio.Task[Any] | None = None
 _cache: dict[str, Any] | None = None
 _cache_mtime: float = 0.0
+#: The error that ended the last background run, or None.
+_last_error: str | None = None
 
 
 def knowledge_path() -> Path:
@@ -74,7 +83,7 @@ def knowledge_path() -> Path:
 
 
 def archive_path() -> Path:
-    return Path(get_settings().PROJECT_ROOT) / "data" / "raw" / "cricsheet" / "ipl_male_json.zip"
+    return get_settings().state_file("raw") / "cricsheet" / "ipl_male_json.zip"
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +533,7 @@ def train_sync(*, reason: str = "manual", excel_path: str | None = None) -> dict
     sheet_items, sheet_notes = news_ledger.load_workbook_sheet(excel_path)
     notes.extend(sheet_notes)
     if sheet_items:
-        added, updated = news_ledger.upsert(sheet_items)
+        added, updated = news_ledger.upsert(sheet_items, restore=False)
         notes.append(f"News ledger: {added} added, {updated} updated from the workbook.")
     news_items = news_ledger.load_news()
 
@@ -602,12 +611,14 @@ def train_sync(*, reason: str = "manual", excel_path: str | None = None) -> dict
     brief = _brief(profile, seasons, trained_at, season_through, len(news_items))
 
     embedded = 0
+    previous = _collection_name()
+    collection = f"{settings.SCOUT_KNOWLEDGE_COLLECTION}_{time.time_ns()}"
     try:
-        embedded = _embed(documents)
-        notes.append(f"Embedded {embedded} knowledge document(s) into "
-                     f"'{settings.SCOUT_KNOWLEDGE_COLLECTION}'.")
+        embedded = _embed(documents, collection)
+        notes.append(f"Embedded {embedded} knowledge document(s).")
     except Exception as exc:  # noqa: BLE001 - exact lookups still work from the file
         logger.warning("Knowledge embedding failed: %s", exc)
+        collection = previous  # what the last run embedded is still searchable
         notes.append(f"Embedding failed ({type(exc).__name__}); exact lookups still work.")
 
     knowledge = {
@@ -619,6 +630,8 @@ def train_sync(*, reason: str = "manual", excel_path: str | None = None) -> dict
         "documents": len(documents),
         "embedded": embedded,
         "news_items": len(news_items),
+        "news_fingerprint": news_fingerprint(news_items),
+        "collection": collection,
         "brief": brief,
         "profile": profile,
         "seasons": seasons,
@@ -630,22 +643,64 @@ def train_sync(*, reason: str = "manual", excel_path: str | None = None) -> dict
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(knowledge, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
+    _drop_collections(keep={collection, previous})
     logger.info("SCOUT trained (%s): %d documents in %.1fs", reason, len(documents), knowledge["seconds"])
     return status()
 
 
-def _embed(documents: list[Document]) -> int:
-    """Rebuild the knowledge collection from scratch."""
+def news_fingerprint(items: list[Any] | None = None) -> str:
+    """What the news ledger says, as one value: it changes when a record does."""
+    import hashlib
+
+    from scout import news as news_ledger
+
+    items = news_ledger.load_news() if items is None else items
+    lines = sorted(f"{i.id}|{i.headline()}" for i in items)
+    return hashlib.sha1("\n".join(lines).encode("utf-8")).hexdigest()[:16]
+
+
+def out_of_date() -> str | None:
+    """Why SCOUT should be trained now, or None when its knowledge is current."""
+    data = load()
+    if not data:
+        return "no trained knowledge yet"
+    if data.get("news_fingerprint") != news_fingerprint():
+        return "the news ledger has changed since the last run"
+    return None
+
+
+def _collection_name() -> str:
+    """The collection the last run built. Runs before 2026-12 all used one name."""
+    return str(load().get("collection") or get_settings().SCOUT_KNOWLEDGE_COLLECTION)
+
+
+def _drop_collections(keep: set[str]) -> None:
+    """
+    Remove the collections of older runs.
+
+    The one just replaced is kept until the next run: a question that started
+    before the switch may still be reading it.
+    """
+    from db.chroma_manager import ChromaManager
+
+    base = get_settings().SCOUT_KNOWLEDGE_COLLECTION
+    try:
+        client = ChromaManager()._client  # noqa: SLF001
+        for held in client.list_collections():
+            name = getattr(held, "name", held)
+            if (name == base or name.startswith(f"{base}_")) and name not in keep:
+                client.delete_collection(name)
+    except Exception as exc:  # noqa: BLE001 - tidying up; the new knowledge is in use
+        logger.warning("could not remove old knowledge collections: %s", exc)
+
+
+def _embed(documents: list[Document], name: str) -> int:
+    """Build a knowledge collection called `name`."""
     if not documents:
         return 0
     from db.chroma_manager import ChromaManager
 
-    name = get_settings().SCOUT_KNOWLEDGE_COLLECTION
     manager = ChromaManager()
-    try:
-        manager._client.delete_collection(name)  # noqa: SLF001
-    except Exception:  # noqa: BLE001 - absent on the first run
-        pass
     collection = manager._client.get_or_create_collection(  # noqa: SLF001
         name=name, metadata={"hnsw:space": "cosine"}
     )
@@ -662,22 +717,51 @@ def _embed(documents: list[Document]) -> int:
 
 
 async def train(*, reason: str = "manual", excel_path: str | None = None) -> dict[str, Any]:
-    """Train without blocking the event loop. One run at a time."""
+    """
+    Train without blocking the event loop. One run at a time.
+
+    Asked for during a run, it is queued and that run's caller does it next:
+    the data behind this request may be newer than what is being read.
+    """
+    global _queued
     if not _lock.acquire(blocking=False):
+        _queued = (reason, excel_path or (_queued[1] if _queued else None))
         return {**status(), "state": "running"}
     try:
-        return await asyncio.to_thread(train_sync, reason=reason, excel_path=excel_path)
+        while True:
+            _queued = None
+            try:
+                result = await asyncio.to_thread(train_sync, reason=reason, excel_path=excel_path)
+            except Exception:
+                if _queued is None:
+                    raise
+                logger.exception("SCOUT training failed; doing the queued run")
+            if _queued is None:
+                return result
+            reason, excel_path = _queued
     finally:
         _lock.release()
 
 
-def start_training(reason: str, *, excel_path: str | None = None) -> bool:
-    """Train in the background. False when a run is already going."""
-    global _task
+def start_training(reason: str, *, excel_path: str | None = None) -> Literal["started", "queued"]:
+    """Train in the background, or straight after the run already going."""
+    global _task, _queued
     if _lock.locked() or (_task is not None and not _task.done()):
-        return False
-    _task = asyncio.create_task(train(reason=reason, excel_path=excel_path), name="scout-train")
-    return True
+        _queued = (reason, excel_path or (_queued[1] if _queued else None))
+        return "queued"
+    _task = asyncio.create_task(_train_logged(reason, excel_path), name="scout-train")
+    return "started"
+
+
+async def _train_logged(reason: str, excel_path: str | None) -> None:
+    """A background run. Its failure is recorded, since nobody awaits it."""
+    global _last_error
+    try:
+        await train(reason=reason, excel_path=excel_path)
+        _last_error = None
+    except Exception as exc:  # noqa: BLE001 - the last good knowledge stays in use
+        logger.exception("SCOUT training failed")
+        _last_error = type(exc).__name__
 
 
 # ---------------------------------------------------------------------------
@@ -706,7 +790,9 @@ def status() -> dict[str, Any]:
     data = load()
     return {
         "trained": bool(data),
-        "running": _lock.locked(),
+        "running": _lock.locked() or (_task is not None and not _task.done()),
+        "queued": _queued is not None,
+        "error": _last_error,
         **{k: data.get(k) for k in (
             "trained_at", "reason", "season_through", "last_match_date", "seconds",
             "documents", "embedded", "news_items", "notes",
@@ -734,7 +820,7 @@ def semantic(question: str, *, n_results: int = 6) -> list[tuple[str, dict[str, 
 
     manager = ChromaManager()
     try:
-        collection = manager._client.get_collection(get_settings().SCOUT_KNOWLEDGE_COLLECTION)  # noqa: SLF001
+        collection = manager._client.get_collection(_collection_name())  # noqa: SLF001
     except Exception:  # noqa: BLE001 - not trained yet
         return []
     count = collection.count()

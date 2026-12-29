@@ -108,6 +108,9 @@ class ResearchRequest(BaseModel):
     #: False records and embeds without touching `players` -- a dry run. The
     #: pipeline forces this anyway while an auction is live.
     apply_to_players: bool = True
+    #: Train SCOUT on what arrives. False when more is coming, as in the weekly
+    #: refresh, which trains once at the end.
+    retrain: bool = True
     thread_id: str = Field(default="research", min_length=1, max_length=64)
 
 
@@ -498,10 +501,16 @@ async def research(request: ResearchRequest | None = None) -> ScoutOutput:
             status_code=500, detail="Research failed. See the server logs for details."
         ) from exc
 
+    notes = list(batch.notes)
+    if payload.retrain:
+        from scout import knowledge
+
+        knowledge.start_training("after research")
+        notes.append("Retraining SCOUT on the new data in the background.")
     return ScoutOutput(
         intent="research",
         research=batch,
-        notes=list(dict.fromkeys(batch.notes)),
+        notes=list(dict.fromkeys(notes)),
         elapsed_seconds=round(
             (batch.finished_at - batch.started_at).total_seconds(), 2
         ),
@@ -572,8 +581,8 @@ async def train_now() -> dict[str, Any]:
     """Retrain SCOUT on the current data, in the background."""
     from scout import knowledge
 
-    started = knowledge.start_training("manual")
-    return {"started": started, **knowledge.status()}
+    state = knowledge.start_training("manual")
+    return {"started": state == "started", **knowledge.status()}
 
 
 class NewsRequest(BaseModel):
@@ -609,10 +618,53 @@ async def news_add(request: NewsRequest) -> dict[str, Any]:
             errors.append({"index": index, "error": str(exc).splitlines()[-1][:200]})
     added, updated = (await asyncio.to_thread(news.upsert, valid)) if valid else (0, 0)
     flagged = [i.player_name for i in valid if not i.credible]
-    retraining = bool(valid) and request.retrain and knowledge.start_training("news added")
+    retraining = bool(valid) and request.retrain and bool(knowledge.start_training("news added"))
     return {
         "added": added, "updated": updated, "errors": errors, "retraining": retraining,
         "not_from_a_credible_source": flagged,
+    }
+
+
+#: The collection under way, held so it is not garbage-collected mid-run.
+_collecting: asyncio.Task[None] | None = None
+
+
+async def _collect(max_articles: int, retrain: bool) -> None:
+    from scout import knowledge
+    from scout.tools import ipl_news_feed
+
+    status = await asyncio.to_thread(ipl_news_feed.collect, max_articles=max_articles)
+    if retrain and status.get("added"):
+        knowledge.start_training("news collected")
+
+
+@router.post("/news/collect", dependencies=[Depends(require_admin)], status_code=202)
+async def news_collect(
+    max_articles: int = Query(default=40, ge=1, le=40), retrain: bool = Query(default=True),
+) -> dict[str, Any]:
+    """
+    Read the IPL's new media advisories into the news ledger, in the background.
+
+    It fetches one page every couple of seconds, so a run takes up to a minute
+    or two. `GET` on the same path says how it went.
+    """
+    global _collecting
+    if _collecting is not None and not _collecting.done():
+        return {"started": False, "running": True}
+    _collecting = asyncio.create_task(_collect(max_articles, retrain), name="scout-news-collect")
+    return {"started": True, "running": True}
+
+
+@router.get("/news/collect", dependencies=[Depends(require_admin)])
+async def news_collect_status() -> dict[str, Any]:
+    """Whether a collection is running, and how the last one went."""
+    from scout.tools import ipl_news_feed
+
+    state = await asyncio.to_thread(ipl_news_feed.load_state)
+    return {
+        "running": _collecting is not None and not _collecting.done(),
+        "advisories_read": len(state.get("processed") or {}),
+        "last_run": state.get("last_run"),
     }
 
 
@@ -620,7 +672,13 @@ async def news_add(request: NewsRequest) -> dict[str, Any]:
 async def news_delete(item_id: str) -> dict[str, Any]:
     from scout import news
 
-    return {"deleted": await asyncio.to_thread(news.delete, item_id)}
+    deleted = await asyncio.to_thread(news.delete, item_id)
+    if deleted:
+        from scout import knowledge
+
+        # Until then the knowledge collection still holds the record.
+        knowledge.start_training("news deleted")
+    return {"deleted": deleted}
 
 
 @router.get("/quota")

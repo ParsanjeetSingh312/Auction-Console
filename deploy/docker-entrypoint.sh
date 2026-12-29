@@ -9,8 +9,8 @@
 #    Railway gives a service at most one volume and tells the container where it
 #    is mounted through RAILWAY_VOLUME_MOUNT_PATH. Without this block every
 #    deploy starts on the image's own filesystem: the ~1.2 GB of model weights
-#    download again, the Chroma index is empty, and the SQLite ledger and SCOUT
-#    checkpoints are gone. A value already set in the Railway dashboard wins --
+#    download again, the Chroma index is empty, and the SQLite ledger and what
+#    SCOUT has learned are gone. A value already set in the Railway dashboard wins --
 #    this only fills in what is unset (or set to the empty string, which for a
 #    path means "broken", not "default").
 #
@@ -47,7 +47,10 @@ if [ -n "$VOLUME" ]; then
     : "${SQLITE_DB_PATH:=$VOLUME/ipl_auction.db}"
     : "${SCOUT_CHECKPOINT_PATH:=$VOLUME/scout_checkpoints.db}"
     : "${SCOUT_MEMORY_PATH:=$VOLUME/scout_memory.db}"
-    export HF_HOME CHROMA_DB_PATH SQLITE_DB_PATH SCOUT_CHECKPOINT_PATH SCOUT_MEMORY_PATH
+    # SCOUT's knowledge, news ledger, feed and refresh records, and the match
+    # archive (config/settings.py). The conversations keep the path they had.
+    : "${SCOUT_STATE_DIR:=$VOLUME/scout}"
+    export HF_HOME CHROMA_DB_PATH SQLITE_DB_PATH SCOUT_CHECKPOINT_PATH SCOUT_MEMORY_PATH SCOUT_STATE_DIR
 fi
 
 if [ "$(id -u)" = "0" ]; then

@@ -17,10 +17,15 @@ change.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 import pytest
+
+# Opening the app must not train SCOUT (config/settings.py): minutes of CPU, and
+# it writes over the developer's own knowledge file.
+os.environ["SCOUT_TRAIN_AT_STARTUP"] = "false"
 
 _SECURITY_DIR = Path(__file__).resolve().parent
 _PACKAGE_ROOT = _SECURITY_DIR.parent

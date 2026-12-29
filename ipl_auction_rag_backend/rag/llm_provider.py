@@ -43,7 +43,9 @@ from config.settings import get_settings
 logger = logging.getLogger(__name__)
 
 Provider = Literal["hermes", "anthropic", "gemini", "groq", "none"]
-Task = Literal["rag", "sql", "router"]
+#: "research" reads and condenses. Hermes has its own model for it; elsewhere it
+#: is served by the "rag" one.
+Task = Literal["rag", "sql", "router", "research"]
 
 #: Ladder order for `LLM_PROVIDER=auto`. Anthropic leads because configuring it
 #: costs money, which makes it the most deliberate signal an operator can send.
@@ -252,6 +254,7 @@ def model_for(task: Task, provider: Provider | None = None) -> str:
         "rag": settings.RAG_LLM_MODEL,
         "sql": settings.SQL_LLM_MODEL,
         "router": settings.ROUTER_LLM_MODEL,
+        "research": settings.RAG_LLM_MODEL,
     }[task]
 
 
@@ -515,6 +518,7 @@ def _complete_groq(
         "rag": settings.effective_rag_key,
         "sql": settings.effective_sql_key,
         "router": settings.effective_router_key,
+        "research": settings.effective_rag_key,
     }[task]
 
     payload = ([{"role": "system", "content": system}] if system else []) + messages

@@ -344,13 +344,22 @@ async def lifespan(app: FastAPI):
     try:
         from scout import knowledge
         from scout import memory as scout_memory
+        from scout import news as scout_news
 
         pruned = await asyncio.to_thread(scout_memory.prune)
         if pruned:
             logger.info("Pruned %d idle SCOUT conversation(s)", pruned)
-        if not knowledge.status().get("trained"):
-            knowledge.start_training("startup: no trained knowledge yet")
-            logger.info("SCOUT has no trained knowledge yet; training in the background")
+        # The news checked in with this version, into the ledger on the disk.
+        try:
+            merged = await asyncio.to_thread(scout_news.merge_shipped)
+            if any(merged.values()):
+                logger.info("News ledger: %s", ", ".join(f"{n} {what}" for what, n in merged.items()))
+        except Exception as exc:  # noqa: BLE001 - the ledger is left as it was
+            logger.error("Could not merge the news ledger: %s", exc)
+        why = settings.SCOUT_TRAIN_AT_STARTUP and await asyncio.to_thread(knowledge.out_of_date)
+        if why:
+            knowledge.start_training(f"startup: {why}")
+            logger.info("Training SCOUT in the background: %s", why)
     except Exception as exc:  # noqa: BLE001 - startup must not die here
         logger.warning("SCOUT memory/knowledge startup step failed: %s", exc)
 

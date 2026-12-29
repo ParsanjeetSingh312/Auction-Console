@@ -22,7 +22,8 @@ Railway detects the `Dockerfile`. The first build takes roughly 10–15 minutes
 ## 2. Attach a volume
 
 Service → right-click / **+ New** → **Volume**, mount path **`/data`**, 5 GB.
-Nothing else is needed; the entrypoint redirects all state there.
+Nothing else is needed; the entrypoint redirects all state there, including what
+SCOUT has learned (`/data/scout`: knowledge, news ledger, match archive).
 
 ## 3. Variables (Service → Variables)
 

@@ -1,6 +1,7 @@
 # Weekly knowledge refresh (keep Scout trained)
 
-`refresh_knowledge.py` re-ingests the player pool and runs a SCOUT research pass
+`refresh_knowledge.py` re-ingests the player pool, runs a SCOUT research pass,
+collects the IPL's new media advisories and trains SCOUT, all
 against the **already-running** web service, so Scout's vector store, players
 table and the `stat_updates` change log stay current. Run it weekly.
 
@@ -12,8 +13,13 @@ models itself — so a cron run is cheap and fast (no cold model load).
    `updated_at` to the run time (set `REFRESH_INGEST=0` to skip).
 2. `POST /api/v1/scout/research` — fetches fresh data, embeds it into
    `scout_research`, and writes a `stat_updates` row for each stat it changes.
+3. `POST /api/v1/scout/news/collect` — reads up to 40 new advisories on
+   iplt20.com and adds their trades, injuries and replacements to the news
+   ledger (set `REFRESH_NEWS=0` to skip).
+4. `POST /api/v1/scout/train` — trains SCOUT once on all of the above, and waits
+   for it. The job fails if training does not finish.
 
-Both are admin-gated, so the job sends `X-Admin-Key: $ADMIN_API_KEY`.
+All are admin-gated, so the job sends `X-Admin-Key: $ADMIN_API_KEY`.
 
 ## Environment
 | Var | Purpose |
@@ -36,7 +42,7 @@ That is the one dashboard step that can't live in the repo (it's your Railway
 project config). Everything the job does is in `refresh_knowledge.py`.
 
 ### Lighter alternative (no extra service)
-Any external scheduler can do the same with one request — e.g. a GitHub Actions
+Any external scheduler can do the research step (and the training after it) with one request — e.g. a GitHub Actions
 workflow on a weekly `schedule:` trigger, or cron-job.org:
 
 ```bash

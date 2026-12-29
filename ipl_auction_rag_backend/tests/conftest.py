@@ -74,6 +74,22 @@ def _ecosystem_off_by_default():
          settings.DEMO_ACCOUNTS_PASSWORD) = passwords
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _no_training_at_startup():
+    """
+    Opening the app in a test must not train SCOUT: that embeds a thousand
+    documents on the CPU and writes over the developer's own knowledge file.
+    """
+    from config.settings import get_settings
+
+    settings = get_settings()
+    original, settings.SCOUT_TRAIN_AT_STARTUP = settings.SCOUT_TRAIN_AT_STARTUP, False
+    try:
+        yield
+    finally:
+        settings.SCOUT_TRAIN_AT_STARTUP = original
+
+
 @pytest.fixture(autouse=True)
 def _real_model_call_restored(monkeypatch):
     """
