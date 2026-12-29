@@ -548,9 +548,10 @@ def train_sync(*, reason: str = "manual", excel_path: str | None = None) -> dict
 
     archive = archive_path()
     if archive.exists():
-        read = read_archive(archive)
+        from scout.archive_worker import read_in_background
+
+        read, mapping = read_in_background(archive, pool)
         season_through, last_match = read.newest, read.last_date
-        mapping = _map_pool(read, pool)
         names = {int(p["id"]): str(p["player_name"]) for p in pool}
         display = {key: names[pid] for pid, key in mapping.items() if pid in names}
         for pid, key in mapping.items():
@@ -704,7 +705,9 @@ def _embed(documents: list[Document], name: str) -> int:
     collection = manager._client.get_or_create_collection(  # noqa: SLF001
         name=name, metadata={"hnsw:space": "cosine"}
     )
-    batch = 128
+    # Small batches with a breath between them: a question asked meanwhile needs
+    # the same model and the same processor.
+    batch = 16
     for start in range(0, len(documents), batch):
         chunk = documents[start : start + batch]
         texts = [d.text for d in chunk]
@@ -713,6 +716,7 @@ def _embed(documents: list[Document], name: str) -> int:
             ids=[d.id for d in chunk], embeddings=embeddings, documents=texts,
             metadatas=[{k: v for k, v in d.meta.items() if v is not None} for d in chunk],
         )
+        time.sleep(0.05)
     return len(documents)
 
 

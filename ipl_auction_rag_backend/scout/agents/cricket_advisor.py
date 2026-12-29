@@ -450,6 +450,9 @@ async def advise(
 
     settings = get_settings()
     notes: list[str] = []
+    # `timeout` covers the whole answer. Whatever the search uses comes out of
+    # the model's share, so a slow search ends in a rule-built answer, on time.
+    deadline = time.monotonic() + timeout
 
     from scout.tools.search_engine import refs_for_mentioned
 
@@ -459,7 +462,8 @@ async def advise(
     # Retrieval and the research-name lookup are independent, so they run
     # together instead of one after the other.
     retrieval, (named_refs, named_notes) = await asyncio.gather(
-        retrieve_for(query.question, query.constraints, use_reranker=use_reranker, use_web=False),
+        retrieve_for(query.question, query.constraints, use_reranker=use_reranker, use_web=False,
+                     semantic_timeout=max(1.0, timeout * 0.4)),
         asyncio.to_thread(refs_for_mentioned, research_context) if research_context else _no_mentions(),
     )
 
@@ -607,7 +611,8 @@ async def advise(
         raw = await asyncio.to_thread(
             llm_provider.complete,
             system_prompt(memory_summary), messages,
-            task="rag", temperature=0.2, max_tokens=2600, timeout=timeout,
+            task="rag", temperature=0.2, max_tokens=2600,
+            timeout=max(0.0, deadline - time.monotonic()),
             prefer=prefer,  # type: ignore[arg-type]
             json_object=True,
             on_answer=answered_by.append,

@@ -391,6 +391,39 @@ def test_searches_during_a_retrain_use_the_last_one(state, monkeypatch, tmp_path
     assert first not in names and len(names) == 2, "old collections are cleared away"
 
 
+def _tiny_archive(path):
+    import zipfile
+
+    match = {
+        "info": {"dates": ["2026-04-01"], "teams": ["A", "B"], "players": {"A": ["V Kohli"], "B": ["JJ Bumrah"]},
+                 "registry": {"people": {"V Kohli": "k1", "JJ Bumrah": "b1"}}},
+        "innings": [{"team": "A", "overs": [{"over": 0, "deliveries": [
+            {"batter": "V Kohli", "bowler": "JJ Bumrah", "runs": {"batter": 4, "total": 4}}]}]}]}
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("1.json", json.dumps(match))
+    return path
+
+
+POOL = [{"id": 1, "player_name": "Virat Kohli", "role": "Batter", "country": "India", "matches": 1},
+        {"id": 2, "player_name": "Jasprit Bumrah", "role": "Bowler", "country": "India", "matches": 1}]
+
+
+def test_the_archive_is_read_outside_the_web_server(tmp_path, monkeypatch):
+    from scout import archive_worker
+
+    monkeypatch.setattr(knowledge, "read_archive", lambda *a: pytest.fail("read in this process"))
+    read, mapping = archive_worker.read_in_background(_tiny_archive(tmp_path / "a.zip"), POOL)
+    assert read.matches == 1 and read.lines["k1"][2026].runs == 4 and isinstance(mapping, dict)
+
+
+def test_a_worker_that_cannot_start_costs_speed_not_knowledge(tmp_path, monkeypatch):
+    from scout import archive_worker
+
+    monkeypatch.setattr(archive_worker.sys, "executable", str(tmp_path / "missing"))
+    read, _ = archive_worker.read_in_background(_tiny_archive(tmp_path / "a.zip"), POOL)
+    assert read.matches == 1
+
+
 # ---------------------------------------------------------------------------
 # The routes and the weekly job
 # ---------------------------------------------------------------------------

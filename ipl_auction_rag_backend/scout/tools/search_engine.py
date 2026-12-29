@@ -593,6 +593,7 @@ async def retrieve_for(
     use_reranker: bool = False,
     use_web: bool = False,
     semantic_results: int = 8,
+    semantic_timeout: float = 15.0,
 ) -> RetrievalResult:
     """
     Everything the advisor needs to answer one question.
@@ -628,9 +629,18 @@ async def retrieve_for(
     async def _none() -> None:
         return None
 
+    async def _similar() -> list[RetrievedRef]:
+        # Bounded: it needs the processor, which a training run may be using.
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(semantic, question, n_results=semantic_results), semantic_timeout)
+        except asyncio.TimeoutError:
+            result.notes.append("The similarity search took too long and was left out.")
+            return []
+
     structured, semantic_refs, age = await asyncio.gather(
         asyncio.to_thread(by_constraints, constraints) if filtered else _none(),
-        asyncio.to_thread(semantic, question, n_results=semantic_results),
+        _similar(),
         asyncio.to_thread(research_age_days),
     )
 

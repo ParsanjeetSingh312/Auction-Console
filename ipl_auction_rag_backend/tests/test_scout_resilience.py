@@ -228,6 +228,31 @@ def test_an_unusable_reply_falls_back_to_the_rules(monkeypatch, reply):
     assert result.engine_used == "local_analyst"
 
 
+def test_a_slow_search_comes_out_of_the_same_clock(monkeypatch):
+    """A busy processor must not turn a 3 second limit into a minute."""
+    from scout.schemas.queries import Constraints
+    from scout.tools import search_engine
+
+    monkeypatch.setattr(search_engine, "semantic", lambda *a, **k: time.sleep(8) or [])
+    given = {}
+
+    def model(*a, timeout, on_answer=None, **k):
+        given["timeout"] = timeout
+        raise LLMError("no time")
+
+    monkeypatch.setattr(llm_provider, "complete", model)
+
+    async def ask_it():
+        started = time.perf_counter()
+        result = await ca.advise(AdvisorQuery(question="bowlers", constraints=Constraints(role="Bowler")), timeout=3.0)
+        return result, time.perf_counter() - started
+
+    loop = asyncio.new_event_loop()  # closed without waiting for the abandoned search
+    result, took = loop.run_until_complete(ask_it())
+    assert took < 4 and given["timeout"] < 2.5
+    assert len(result.candidates) == 5, "the filter's players are still shown"
+
+
 # ---------------------------------------------------------------------------
 # The search index
 # ---------------------------------------------------------------------------

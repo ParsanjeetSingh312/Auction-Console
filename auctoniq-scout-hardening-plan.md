@@ -214,6 +214,8 @@ Built as below. Three things came out of running it on the real site:
 
 **5.8 Tests: new `ipl_auction_rag_backend/tests/test_scout_persistence.py`** — merge, deletions, queued training, and searching during a retrain.
 
+**Found while testing:** retraining held up the web server, and a question asked during it took 62 s. The match archive is now read in a separate low-priority process (`scout/archive_worker.py`), and search time counts against SCOUT's limit. Measured during a retrain: answers in 8 to 23 s, the server itself under 0.07 s.
+
 ## Stage 6 — Measure (done)
 
 | 131 golden questions | Before stage 3 | After stage 5 |
